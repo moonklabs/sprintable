@@ -43,6 +43,7 @@ from app.models.gateway_invitation import GatewayInvitation, GatewayUsedNonce
 from app.models.gateway_presence import GatewayPresenceKey, GatewayPresenceNonce
 from app.models.gateway_approval import GatewayApproverPin, GatewayBindingApproval, GatewayBindingNotice
 from app.models.gateway_door import GatewayRevokeOutbox
+from app.models.gateway_secret_op import GatewaySecretOpRequest
 from app.models.github_installation import GithubInstallation, GithubInstallNonce, GithubWebhookDelivery
 from app.models.hitl import HitlPolicy, HitlRequest
 from app.models.judgment import Judgment
@@ -240,6 +241,7 @@ __all__ = [
     "GatewayBindingApproval",
     "GatewayBindingNotice",
     "GatewayRevokeOutbox",
+    "GatewaySecretOpRequest",
     "GatewayPresenceKey",
     "GatewayPresenceNonce",
     "GithubInstallation",

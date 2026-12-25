@@ -40,10 +40,12 @@ ERROR_WORDS = [
     "approver_required", "binding_revoked", "membership_gone",
     "scope_forbidden", "role_forbidden", "pin_type_forbidden", "pin_reused",
     "approver_missing", "approver_unknown", "approval_bad_signature", "not_pending",
+    "secret_request_unknown", "secret_request_not_open",
 ]
 OPS = [
     "presence_challenge", "presence_key_register", "create_invitation", "consume", "confirm", "abort",
     "issue_session", "refresh_session", "list_bindings", "revoke", "snapshot", "set_approver_pins", "approve_binding",
+    "authorize_secret_op", "open_secret_op_requests",
 ]
 INVITATION_ID = re.compile(r"^[0-9a-f]{32}$")
 U64_STRING = re.compile(r"^(0|[1-9][0-9]{0,19})$")
@@ -132,6 +134,7 @@ APPROVAL_FIELDS = {
     "approve_binding": ["host_id", "binding_id", "pin_type", "pin_id", "account_id", "role", "scope_hash", "app_key_hash", "host_instance_nonce", "generation"],
     "acknowledge_notice": ["host_id", "binding_id", "pin_id", "account_id", "role", "scope_hash"],
     "revoke_notice": ["host_id", "binding_id", "pin_id", "account_id", "role", "scope_hash"],
+    "authorize_secret_op": ["host_id", "binding_id", "generation", "request_handle", "op", "agent_id", "args_hash"],
 }
 SPKI_HEADER = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")   # SubjectPublicKeyInfo of a P-256 key up to its 0x04 point (26 bytes) — a phone key is this + 65 bytes = 91
 # A refused `confirm` says «abort: true» exactly for these errors (the attempt can never succeed); every other error — `handle_mismatch` included: a mistyped handle says nothing about the real attempt, which the lease ends — leaves it false.
@@ -153,6 +156,15 @@ def approval_message(op: str, values: dict, key_id: str, nonce_hex: str) -> byte
     names = APPROVAL_FIELDS[op]
     assert set(values) == set(names), (op, sorted(set(values) ^ set(names)))
     return b"door-v1-approval" + lp(op.encode()) + lp(key_id.encode()) + b"".join(lp(str(values[n]).encode()) for n in names) + lp(bytes.fromhex(nonce_hex))
+
+
+def secret_op_args_hash(op: str, binding_id: str, generation: str, agent_id: str, scope: list[str] | None, expires_at_utc_seconds: str, key_id: str | None) -> str:
+    """[SID:5236] `SHA-256("secret-op-v1" ‖ lp(op) ‖ lp(binding_id) ‖ lp(generation) ‖ lp(agent_id) ‖ u16 BE(count) ‖ lp(scope entry)… ‖ lp(expires_at) ‖ lp(key_id))` — the arguments of a secret operation as the phone SHOWS them:
+    ids lower-case, scope ascending without repeats, the expiry in UTC to the second as `YYYY-MM-DDTHH:MM:SSZ`; an issue has a scope and an expiry and no key (its key is the empty string), a revoke has a key and neither (empty scope, empty expiry)."""
+    entries = sorted(set(scope or []))
+    body = b"secret-op-v1" + lp(op.encode()) + lp(binding_id.encode()) + lp(generation.encode()) + lp(agent_id.encode()) + struct.pack(">H", len(entries))
+    body += b"".join(lp(x.encode()) for x in entries) + lp(expires_at_utc_seconds.encode()) + lp((key_id or "").encode())
+    return hashlib.sha256(body).hexdigest()
 
 
 class NonceTable:
@@ -314,6 +326,30 @@ def build() -> dict:
             "must_not_verify": [{"name": n, "message_hex": approval_message(op if o is None else o, v, k, nn).hex()} for n, o, v, k, nn in bads],
         }
 
+    # [SID:5236] the phone's «yes» to one secret operation: a binding at a generation, a request, an agent, and the hash of ALL the arguments the phone showed
+    so = {
+        "binding": "11111111-2222-4333-8444-555555555555", "agent": "99999999-8888-4777-8666-555555555555", "key": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "expiry": "2027-06-30T12:00:00Z",
+        "scope": ["docs", "stories"], "handle": "0123456789abcdef0123456789abcdef",
+    }
+    so_issue = secret_op_args_hash("agent_key_issue", so["binding"], "1", so["agent"], so["scope"], so["expiry"], None)
+    so_revoke = secret_op_args_hash("agent_key_revoke", so["binding"], "1", so["agent"], None, "", so["key"])
+    secret = {k: t[k] for k in ("host_id",)} | {"binding_id": so["binding"], "generation": "1", "request_handle": so["handle"], "op": "agent_key_issue", "agent_id": so["agent"], "args_hash": so_issue}
+    secret_op = {
+        "hash_note": "ids lower-case · scope ascending without repeats · expiry UTC to the second `YYYY-MM-DDTHH:MM:SSZ` (cut, never rounded) · an issue has no key (empty) · a revoke has a key and an empty scope and expiry",
+        "issue": {"op": "agent_key_issue", "binding_id": so["binding"], "generation": "1", "agent_id": so["agent"], "scope": so["scope"], "expires_at": so["expiry"], "key_id": None, "args_hash_hex": so_issue},
+        "revoke": {"op": "agent_key_revoke", "binding_id": so["binding"], "generation": "1", "agent_id": so["agent"], "scope": None, "expires_at": "", "key_id": so["key"], "args_hash_hex": so_revoke},
+        "same_hash": [
+            {"name": "the scope in another order and with a repeat", "scope": ["stories", "docs", "docs"], "expires_at": so["expiry"], "args_hash_hex": so_issue},
+        ],
+        "other_hash": [
+            {"name": "one more tool", "args_hash_hex": secret_op_args_hash("agent_key_issue", so["binding"], "1", so["agent"], so["scope"] + ["agents"], so["expiry"], None)},
+            {"name": "another second", "args_hash_hex": secret_op_args_hash("agent_key_issue", so["binding"], "1", so["agent"], so["scope"], "2027-06-30T12:00:01Z", None)},
+            {"name": "another generation", "args_hash_hex": secret_op_args_hash("agent_key_issue", so["binding"], "2", so["agent"], so["scope"], so["expiry"], None)},
+            {"name": "another agent", "args_hash_hex": secret_op_args_hash("agent_key_issue", so["binding"], "1", "99999999-8888-4777-8666-555555555556", so["scope"], so["expiry"], None)},
+            {"name": "the revoke of a key instead", "args_hash_hex": so_revoke},
+        ],
+        "limits": {"request_open_s": 60, "approval_valid_s": 60, "request_gap_s": 10, "expiry_max_days": 365},
+    }
     approval = {
         "nonce_hex": approval_nonce, "phone_spki_hex": spki.hex(), "key_id_hex": phone_kid,
         "approve_binding": acase("approve_binding", appr, [
@@ -327,6 +363,11 @@ def build() -> dict:
             ("the revocation's message", "revoke_notice", note, phone_kid, approval_nonce),
         ]),
         "revoke_notice": acase("revoke_notice", note, [("the acknowledgement's message", "acknowledge_notice", note, phone_kid, approval_nonce)]),
+        "authorize_secret_op": acase("authorize_secret_op", secret, [
+            ("another hash", None, {**secret, "args_hash": so_revoke}, phone_kid, approval_nonce), ("another request", None, {**secret, "request_handle": "f" * 32}, phone_kid, approval_nonce),
+            ("another generation", None, {**secret, "generation": "2"}, phone_kid, approval_nonce), ("another agent", None, {**secret, "agent_id": "99999999-8888-4777-8666-555555555556"}, phone_kid, approval_nonce),
+            ("another operation", None, {**secret, "op": "agent_key_revoke"}, phone_kid, approval_nonce), ("an approval of a binding", "approve_binding", appr, phone_kid, approval_nonce),
+        ]),
         "spki_valid": [spki.hex()],
         "spki_invalid": {
             "short": spki.hex()[:-2], "wrong_header": "00" + spki.hex()[2:], "upper_case": spki.hex().upper(), "off_the_curve": spki.hex()[:-2] + format((spki[-1] + 1) % 256, "02x"), "empty": "",
@@ -365,7 +406,7 @@ def build() -> dict:
         "_about": "[SID:5153 · session door v1] vectors of contracts/session-door-v1.md — made by backend/tests/test_5153_session_door_contract.py (`--write`), recomputed by that test; the supervisor replays them from a pinned copy.",
         "version": 1,
         "constants": {"record_payload_max": RECORD_PAYLOAD_MAX, "frame_message_max": FRAME_MAX, "nonce_len": NONCE_LEN, "mac_len": 32},
-        "handshake": handshake, "negative": negatives, "presence": presence, "approval": approval, "scope_hash": scope, "invitation_id": invitation, "display_name": names,
+        "handshake": handshake, "negative": negatives, "presence": presence, "approval": approval, "secret_op": secret_op, "scope_hash": scope, "invitation_id": invitation, "display_name": names,
         "ops": OPS, "error_words": ERROR_WORDS, "rules": RULES,
         "nonce_scenarios": [
             {"name": "used once", "steps": [{"do": "issue", "nonce": "aa" * 16, "host": "host-0001", "at": 0}, {"do": "use", "nonce": "aa" * 16, "host": "host-0001", "at": 30}], "expect": [None]},
@@ -654,7 +695,7 @@ if __name__ == "__main__":
             if oa:
                 ph = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(fresh["approval"]["phone_spki_hex"])[26:])
                 for part in APPROVAL_FIELDS:
-                    if oa[part]["message_hex"] == fresh["approval"][part]["message_hex"] and _verifies(ph, oa[part]["signature_der_hex"], oa[part]["message_hex"]):
+                    if part in oa and oa[part]["message_hex"] == fresh["approval"][part]["message_hex"] and _verifies(ph, oa[part]["signature_der_hex"], oa[part]["message_hex"]):
                         fresh["approval"][part]["signature_der_hex"] = oa[part]["signature_der_hex"]
             for part in ("consume", "confirm", "create_invitation", "register"):
                 if old[part]["message_hex"] == fresh["presence"][part]["message_hex"] and _verifies(pub, old[part]["signature_der_hex"], old[part]["message_hex"]):

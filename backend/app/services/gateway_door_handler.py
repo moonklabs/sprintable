@@ -27,6 +27,7 @@ from app.models.user import User
 from app.services import gateway_approval as approval
 from app.services import gateway_door_ops as door_ops
 from app.services import gateway_presence as presence
+from app.services import gateway_secret_op as secret_op
 from app.services.gateway_invitation import KINDS, LEASE_SECONDS, ROLES, TTL_MAX_S, TTL_MIN_S, GatewayInvitationError, clean_person_name, ttl_in_range, abort as abort_attempt, confirm as confirm_attempt, consume as consume_invitation, create_invitation
 
 log = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ CONFIRM_ABORTING = frozenset({
 WORDS = frozenset({
     "bad_request", "unknown_op", "too_large", "not_ready", "rate_limited", "plan_limit", "internal", "presence_missing", "presence_stale", "presence_bad_signature", "invitation_unknown", "invitation_expired",
     "invitation_locked", "invitation_revoked", "tuple_mismatch", "binding_unknown", "generation_mismatch", "lease_expired", "handle_mismatch", "approver_required", "binding_revoked", "membership_gone",
-    "scope_forbidden", "role_forbidden", "pin_type_forbidden", "pin_reused", "approver_missing", "approver_unknown", "approval_bad_signature", "not_pending",
+    "scope_forbidden", "role_forbidden", "pin_type_forbidden", "pin_reused", "approver_missing", "approver_unknown", "approval_bad_signature", "not_pending", "secret_request_unknown", "secret_request_not_open",
 })
 
 # service word → page word. The judgement calls are the ones the PR lists as «choices that can be turned over».
@@ -195,9 +196,14 @@ _ARGS: dict[str, dict[str, Callable[[object], Any]]] = {
     "set_approver_pins": {"host_id": _HOST, "pins": _list("pins")},
     "approve_binding": {"host_id": _HOST, "binding_id": _uuid("binding_id"), "generation": _u64("generation"), "pin_type": _str("pin_type", max_len=64), "pin_id": _PIN, "account_id": _uuid("account_id"),
                         "role": _role("role"), "scope_hash": _hex("scope_hash", _HEX64), "app_key_hash": _KEY, "host_instance_nonce": _hex("host_instance_nonce", _HEX32)},
+    # [SID:5236] the owner's phone says yes to ONE secret operation a connected computer asked for; and the list of the requests that wait for that yes
+    "authorize_secret_op": {"host_id": _HOST, "binding_id": _uuid("binding_id"), "generation": _u64("generation"), "request_handle": _hex("request_handle", _HEX32), "op": _str("op", max_len=32),
+                            "agent_id": _uuid("agent_id"), "args_hash": _hex("args_hash", _HEX64)},
+    "open_secret_op_requests": {"host_id": _HOST},
 }
 _OPTIONAL: dict[str, set[str]] = {"presence_challenge": {"key_id"}, "approve_binding": set()}
 _APPROVAL_KEYS = ("nonce", "key_id", "sig")
+_APPROVAL_OPS = ("approve_binding", "authorize_secret_op")
 
 
 @dataclass
@@ -306,7 +312,7 @@ class DoorHandler:
         if not isinstance(args, dict):
             raise _Bad("args: an object")
         spec, optional = _ARGS[op], _OPTIONAL.get(op, set())
-        extra = set(args) - set(spec) - optional - ({"approval"} if op == "approve_binding" else set())
+        extra = set(args) - set(spec) - optional - ({"approval"} if op in _APPROVAL_OPS else set())
         if extra:
             raise _Bad("args: a field the op does not have")
         missing = [k for k in spec if k not in args]
@@ -317,7 +323,7 @@ class DoorHandler:
             out["key_id"] = _hex("key_id", _HEX64)(args["key_id"])
         if op == "presence_key_register" and "key_id" in args:
             raise _Bad("key_id: a caller never chooses it")
-        if op == "approve_binding":
+        if op in _APPROVAL_OPS:
             if "approval" in args:                    # (a missing or non-object `approval` is the service's step 2, not a shape error)
                 ap = args["approval"]
                 if isinstance(ap, dict):
@@ -328,6 +334,8 @@ class DoorHandler:
                 out["approval"] = None
         if op == "create_invitation":
             self._check_account(out["kind"], out["account"])
+        if op == "authorize_secret_op" and out["op"] not in secret_op.OPS:
+            raise _Bad("op: agent_key_issue | agent_key_revoke")
         return out
 
     @staticmethod
@@ -537,8 +545,24 @@ async def _op_approve_binding(h: DoorHandler, db: AsyncSession, a: dict) -> dict
     return {"binding_id": a["binding_id"], "generation": str(a["generation"]), "state": "approved"}
 
 
+async def _op_authorize_secret_op(h: DoorHandler, db: AsyncSession, a: dict) -> dict:
+    if a["generation"] > INT64_MAX:
+        raise _Refusal("generation_mismatch")
+    values = {k: (str(a[k]) if k == "generation" else a[k]) for k in secret_op.SIGNED_FIELDS}
+    try:
+        await secret_op.authorize(db, host_id=a["host_id"], values=values, evidence=a["approval"])
+    except approval.ApprovalError as e:
+        raise _Refusal(e.word) from None
+    return {"request_handle": a["request_handle"], "state": "approved"}
+
+
+async def _op_open_secret_op_requests(h: DoorHandler, db: AsyncSession, a: dict) -> dict:
+    return {"requests": await secret_op.open_requests(db, host_id=a["host_id"])}
+
+
 _OPS: dict[str, Callable[[DoorHandler, AsyncSession, dict], Awaitable[dict]]] = {
     "presence_challenge": _op_presence_challenge, "presence_key_register": _op_presence_key_register, "create_invitation": _op_create_invitation, "consume": _op_consume, "confirm": _op_confirm,
     "abort": _op_abort, "issue_session": _op_issue_session, "refresh_session": _op_refresh_session, "list_bindings": _op_list_bindings, "revoke": _op_revoke, "snapshot": _op_snapshot,
     "set_approver_pins": _op_set_approver_pins, "approve_binding": _op_approve_binding,
+    "authorize_secret_op": _op_authorize_secret_op, "open_secret_op_requests": _op_open_secret_op_requests,
 }
