@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 //
 // story #3982(E-UX-OVERHAUL·「연결·규칙」 구현 2/N) — 「오늘」#3962 선례 동형: `/connect-rules`가
 // (authenticated) 밖이라도 세션 가드는 그대로 서야 한다.

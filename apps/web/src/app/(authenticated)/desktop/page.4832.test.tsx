@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 //
 // story 4832 — the two remote-control pages (`/desktop/remote` — the confirm the app opens with `#code=…`; `/desktop/remote-on` — the band's «켜기») are one line of guidance on the
 // app's own (local) server: it has no middle server for a phone to relay through, so there is no remote control to turn on. A hosted server draws the page it drew before.

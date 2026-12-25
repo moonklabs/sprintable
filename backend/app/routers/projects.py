@@ -36,8 +36,8 @@ async def list_projects(
     접근권 없는 멤버는 빈 목록(이전엔 org 전체 노출). owner/admin은 org 전체.
 
     story 5228 (AC2 · AC6): a GATEWAY session (a second computer) is the one person's own list, narrowed to its binding — a project binding lists that ONE project (only while the person
-    still has access to it), a whole-organization binding lists what the person may see in the bound organization — and each is only `{id, name, slug}` (no folder hint, no description, no dates:
-    a second computer has no use for them). A person's own session and a key take the unchanged branch below."""
+    still has access to it), a whole-organization binding lists what the person may see in the bound organization — and each is only `{id, name, slug, description}` (no folder hint, no dates; story 5237: the description is the words the person wrote
+    for the project, which the main computer shows beside its name — the connected window draws them under it). A person's own session and a key take the unchanged branch below."""
     ids = await accessible_project_ids_in_org(session, uuid.UUID(auth.user_id), org_id)
     if gateway_of(auth) is not None:
         bound = bound_project_of(auth)
@@ -46,11 +46,11 @@ async def list_projects(
         if not ids:
             return JSONResponse([])
         shown = await session.execute(
-            select(Project.id, Project.name, Project.slug)
+            select(Project.id, Project.name, Project.slug, Project.description)
             .where(Project.id.in_(ids), Project.org_id == org_id, Project.deleted_at.is_(None))
             .order_by(Project.created_at.asc(), Project.id)
         )
-        return JSONResponse([{"id": str(r.id), "name": r.name, "slug": r.slug} for r in shown.all()])
+        return JSONResponse([{"id": str(r.id), "name": r.name, "slug": r.slug, "description": r.description} for r in shown.all()])
     if not ids:
         return []
     rows = await session.execute(

@@ -28,11 +28,14 @@ vi.mock('./chat-input', () => ({ ChatInput: (p: { onSend: (c: string) => Promise
 const line = (id: string, by: string, at: string) => ({ id, content: id, created_at: at, created_by: by, conversation_id: 'thread-1' });
 const LONG_AGO = '2026-01-05T01:00:00Z'; const FIRST = '2026-12-23T01:00:00Z'; const SENT = '2026-12-23T01:05:00Z'; const THEIRS = '2026-12-23T01:06:00Z';
 let container: HTMLDivElement; let root: Root; let marks: string[]; let scrolls: Array<ScrollBehavior | undefined>; let resized: Array<() => void>;
+// the deeplink's centring of the line it jumped to (`scrollIntoView({ block: 'center' })`, taken at the next animation frame after the paint) is NOT a scroll to the end — it is counted apart, so a frame that lands late
+// (a slow paint) after a test has emptied `scrolls` is never mistaken for one (story 5237: it made the «jump to an old line» test red about once in a few hundred runs)
+let centred: number; const frames: Array<() => void> = [];
 
 beforeEach(() => {
-  marks = []; scrolls = []; resized = []; live.hear = null;
+  marks = []; scrolls = []; centred = 0; resized = []; live.hear = null; frames.length = 0;
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-  Element.prototype.scrollIntoView = vi.fn((o?: boolean | ScrollIntoViewOptions) => { scrolls.push(typeof o === 'object' ? o.behavior : undefined); });
+  Element.prototype.scrollIntoView = vi.fn((o?: boolean | ScrollIntoViewOptions) => { if (typeof o === 'object' && o.block === 'center') { centred += 1; return; } scrolls.push(typeof o === 'object' ? o.behavior : undefined); });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
   vi.stubGlobal('ResizeObserver', class { private readonly f: () => void; constructor(f: () => void) { this.f = f; } observe(el: Element) { if (el === scroller()) resized.push(this.f); } unobserve() {} disconnect() { resized = resized.filter((x) => x !== this.f); } });
   vi.stubGlobal('CSS', { escape: (x: string) => x });
@@ -73,6 +76,13 @@ describe('the end of a room stays in view (5227)', () => {
   it('⭐after a jump to an old line nobody is moved: the end of that window is not the end of the room', async () => {
     await mount(true, 'long-ago'); expect(container.textContent).not.toContain('first');
     lay(700, 1300); await becomes(700); await becomes(400); expect(scrolls).toEqual([]); // the guard on `awayRef` taken back → ['instant'] → RED
+  });
+  it('⭐the centring of the jumped-to line may land at any time (a frame after the paint): it is not a scroll to the end, and the guard still holds around it', async () => {
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f)); vi.stubGlobal('cancelAnimationFrame', () => {}); // the frame waits until the test lets the «paint» happen — here, after the box got lower
+    await mount(true, 'long-ago'); expect(frames.length).toBeGreaterThan(0); expect(centred).toBe(0);
+    lay(700, 1300); await becomes(700); await becomes(400);
+    await act(async () => { for (const f of frames.splice(0)) f(); }); // the frame lands NOW, after `scrolls` was emptied
+    expect(centred).toBeGreaterThan(0); expect(scrolls).toEqual([]); // counted as the centring (reverting the split → [undefined] → RED); a scroll to the end would be ['instant'] (the `awayRef` guard taken back → RED)
   });
   it('⭐the person\'s own line is followed and marks the room read, although the end was out of view', async () => {
     await mount(); lay(400, 1000); marks = []; scrolls = [];

@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 //
 // story #2969 §2 sidebar 행(doc proofline-system-layer-2969) — 활성 메뉴 항목에 시트론
 // 좌측 엣지(PR-3, border-l-2 border-l-proof-citron) + carbon fill(유나 확定, 이 소PR —

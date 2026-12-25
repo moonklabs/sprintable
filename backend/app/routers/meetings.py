@@ -110,11 +110,13 @@ async def create_meeting(
     repo = MeetingRepository(session, body.project_id)
     # story #4337 — 생략한 필드는 싣지 않는다(서버 · ORM 기본값). 예전 `exclude_none=False`는 생략을 명시 None으로 바꿔 아래에서 다시
     # 걸러야 했다(«생략 = 명시 None» 혼동). 명시 null은 스키마(NOT_NULL_FIELDS)가 422로 먼저 막는다.
-    data = body.model_dump(exclude={"project_id"}, exclude_unset=True)
-    # AC3-2d(1b): created_by canonical 정규화(레거시 휴먼 tm.id→members.id). (A) write.
-    if data.get("created_by"):
-        from app.services.member_resolver import canonicalize_member_id
-        data["created_by"] = await canonicalize_member_id(data["created_by"], session)
+    # story 5244 — the author is the AUTHENTICATED caller (a person = their member · an agent = its own member), never the body's `created_by`: that word is accepted (the MCP client puts it on every body — a 422 would
+    # take every create down, as story 5241 found on two other bodies) but never read, so a caller cannot write a meeting in another member's name. Same rule as docs (`docs.py` create) and retros.
+    from app.services.member_resolver import canonicalize_member_id, resolve_member
+
+    data = body.model_dump(exclude={"project_id", "created_by"}, exclude_unset=True)
+    caller = await resolve_member(auth, org_id, session, project_id=body.project_id)
+    data["created_by"] = await canonicalize_member_id(caller.id, session)  # AC3-2d(1b): canonical (a legacy human tm.id → members.id)
     meeting = await repo.create(**data)
     return MeetingResponse.model_validate(meeting)
 

@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // UI-3(a9d56577) HOVER_REVEAL 기기 꼴 회귀가드 — 호버로만 드러나는 조작 요소가 «정말 마우스 올림이 되는 곳»에서만 숨는가.
 // 실제 HOVER_REVEAL 클래스를 Tailwind로 컴파일하고(변형 정의는 design-system.css 소스에서 그대로) 기기 꼴 · 행 상태별로 opacity를 판정한다.
 // 예전(`pointer-fine:` 하나)에는 에뮬 웹뷰 · 스타일러스 폰(pointer fine + hover none)과 앱 셸 안에서 «⋮» 같은 단추가 숨은 채 영영 안 드러났다.
