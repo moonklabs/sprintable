@@ -821,6 +821,31 @@ async def put_direct(command_id: uuid.UUID, request: Request, setup: DesktopSetu
     return {"bytes": size}
 
 
+@router.put("/relay/chat-add/{command_id}")
+async def put_chat_add(command_id: uuid.UUID, request: Request, setup: DesktopSetup = Depends(_device), db: AsyncSession = Depends(get_db)):
+    """story 5227 (⑥): the computer's SEALED answer to one ask to add the chat key — written once into a row of this computer, by the same rules as a direct door's answer (`put_direct`). The body is read and judged here so that no
+    refusal (and no log, no error report) ever carries what it held: an envelope the server cannot open — a size class, nothing else."""
+    from app.services import desktop_direct
+
+    road = desktop_direct.CHAT_ADD
+    try:
+        declared = request.headers.get("content-length")
+        if declared is not None and declared.isdigit() and int(declared) > desktop_direct.ANSWER_BODY_MAX:
+            raise relay.DesktopRelayError(413, road.word("direct_too_large"), "the answer is larger than the server takes")
+        raw = b""
+        async for chunk in request.stream():  # never more than the limit is held, whatever the header said
+            raw += chunk
+            if len(raw) > desktop_direct.ANSWER_BODY_MAX:
+                raise relay.DesktopRelayError(413, road.word("direct_too_large"), "the answer is larger than the server takes")
+        size = await desktop_direct.write_answer(db, setup, command_id, raw, road)
+    except relay.DesktopRelayError as exc:
+        await db.commit()  # a refusal changes nothing but what it deleted (a row past its end · a row whose asker no longer pairs this computer)
+        return _error(exc)
+    await relay.touch_device(db, setup.id)
+    await db.commit()
+    return {"bytes": size}
+
+
 @router.put("/relay/records")
 async def put_record(request: Request, setup: DesktopSetup = Depends(_device), db: AsyncSession = Depends(get_db)):
     """story 4977 B2 (alembic 0493): the computer keeps one SEALED record of the person's history (a `chat_line` · an `approval_record` under the record key R_g, which the server never holds) — by (conversation,

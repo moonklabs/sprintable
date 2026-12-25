@@ -1124,6 +1124,13 @@ class FileListPayload(_Payload):
     envelope: dict
 
 
+class ChatAddPayload(_Payload):
+    """story 5227 (⑥ · contract §14.6): a paired phone's sealed ASK to add the chat key to the pairing it already has — exactly {envelope}. The public keys, the nonce and the phone's signature are INSIDE the sealed body: the server
+    cannot read them and returns the envelope unchanged (its shape is `envelope_shape.check_envelope`'s, judged where the person asks)."""
+
+    envelope: dict
+
+
 class CapabilitySetPayload(_Payload):
     """story 5025 (C1 · contract v1.2 §3.1): the server's SIGNED capability set for this computer — exactly {envelope}: {v, kid, p (base64url of the signed bytes), sig}. The host verifies the bytes it was given; nothing
     here is read by the server again."""
@@ -1144,6 +1151,7 @@ PAYLOAD_SCHEMAS: dict[str, type[_Payload]] = {
     "file_download": FileListPayload,  # story 4988 (P8): the same two fields again
     "direct_open": DirectOpenPayload,  # story 4993 (P2): {envelope} only
     "capability_set": CapabilitySetPayload,  # story 5025 (C1): {envelope} only — the server's own signed set, pushed
+    "chat_add": ChatAddPayload,  # story 5227 (⑥): {envelope} only — a phone's sealed ask; the answer comes back sealed on the same road as a direct door's
 }
 assert tuple(PAYLOAD_SCHEMAS) == COMMAND_KINDS, "every command kind has one payload schema"
 
@@ -1309,7 +1317,7 @@ async def commands_to_send(db: AsyncSession, setup_id: uuid.UUID, after_seq: int
         .limit(100)
     )).scalars().all()
     now = _now()
-    if any(r.kind in ("read_changes", "file_list", "file_read", "file_download", "direct_open") for r in rows):  # story #4951 (Kadir F): a read that waited past its 30 s is never delivered (story 4983: a files request too — a list and an open)
+    if any(r.kind in ("read_changes", "file_list", "file_read", "file_download", "direct_open", "chat_add") for r in rows):  # story #4951 (Kadir F): a read that waited past its 30 s is never delivered (story 4983: a files request too — a list and an open)
         from app.services.desktop_changes import reject_stale_commands
 
         rows = await reject_stale_commands(db, rows, now=now)
