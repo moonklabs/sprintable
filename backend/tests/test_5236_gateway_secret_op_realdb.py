@@ -445,6 +445,31 @@ async def test_09d_the_organization_of_the_spend_is_the_sessions_own():
         await _close(sc["engine"], w)
 
 
+async def test_09e_retiring_an_agent_keeps_the_record_of_the_secret_operations_asked_for_it():
+    """the agent-retirement decision list (`AGENT_TABLE_POLICY`, story 5055) says `keep` for this table: the request rows are an audit record — and the real retirement statements run on a schema that has the table."""
+    from app.services import agent_retire as ar
+
+    assert ar.AGENT_TABLE_POLICY["gateway_secret_op_requests"] == "keep"
+    sc = await _scene(); w = sc["w"]
+    try:
+        req, row, exp = await _ready(sc)
+        await w.sql("UPDATE members SET is_active = false WHERE id = :a", a=sc["a_p"])
+        async with w.Session() as s:
+            out = await ar.retire_one(s, sc["org"], sc["a_p"])
+            await s.commit()
+        assert out["refused"] is None and out["agents"] == 1, out
+        assert "gateway_secret_op_requests" not in out["rows"], "the table is not one of the surfaces the retirement deletes from"
+        kept = await _row(sc, req.request_handle)
+        assert kept.agent_id == sc["a_p"] and kept.approved_at is not None, "the request and the phone's yes stay as the record"
+        async with w.Session() as s:
+            with pytest.raises(HTTPException) as e:
+                await gso.spend_approval(s, sc["auth"], org_id=sc["org"], request_handle=req.request_handle, op=gso.OP_ISSUE, agent_id=sc["a_p"], tool_scope=SCOPE, expires_at=exp)
+            assert e.value.status_code == 404, "an open yes for a retired agent spends nothing"
+            await s.rollback()
+    finally:
+        await _close(sc["engine"], w)
+
+
 async def test_06a_a_request_that_turns_60_seconds_old_between_the_read_and_the_write_gets_no_yes():
     """codex round 1, MEDIUM: the age and the open state are on the UPDATE that writes the yes, and exactly one row must change."""
     sc = await _scene(); w = sc["w"]
