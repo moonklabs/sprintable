@@ -3510,7 +3510,7 @@ async def list_working_members(
     # story 5046 (C13): per working agent — does a HOST run it? (the web draws the «지금 끼어들기 / 끝나고 이어서» choice only for those). One helper, the same answer the SSE event carries.
     from app.services.agent_push_reach import with_host_run
 
-    return {"data": await with_host_run(db, items)}
+    return {"data": await with_host_run(db, items, conversation_id)}
 
 
 @router.patch("/{conversation_id}/mute")

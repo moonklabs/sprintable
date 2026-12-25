@@ -977,3 +977,14 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
     assert seen == {"envelope": 28, "proxy_json": 12, "event_stream": 1}, seen  # 12 = eight conversation reads (story 5228 AC1: + the unread total) + three conversation writes + the doc PATCH · was 11 = seven conversation reads + three conversation writes + the doc PATCH · 25 = the 23 before + the two agent reads (story 5228 AC2)
+
+
+def test_the_working_row_note_stands_beside_the_docs_note_and_adds_no_row():
+    """story 5245: the `/working` row got a response-cell note (the word of what the agent does now) — as a NEW key; the note of `GET /api/docs/{id}` (the handler is a timestamp check, not the document —
+    the document lines of the gateway rely on it) stays word for word, and no row or exclusion was added by the change."""
+    c = _load()
+    notes = c["response_notes"]
+    assert "GET /api/conversations/{conversation_id}/working" in notes and "GET /api/docs/{id}" in notes
+    assert "timestamp check" in notes["GET /api/docs/{id}"] and "NOT the document" in notes["GET /api/docs/{id}"]
+    assert "doing" in notes["GET /api/conversations/{conversation_id}/working"] and "closed list" in notes["GET /api/conversations/{conversation_id}/working"]
+    assert sum(1 for r in c["allow"] if r["path"] == "/api/conversations/{conversation_id}/working") == 1
