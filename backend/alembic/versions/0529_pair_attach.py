@@ -5,8 +5,10 @@
 - No new table: the ask's row and the computer's SEALED answer live in `desktop_direct_asks` (0495), the same road a direct door's and a chat key's ask use — the table holds envelopes the server cannot open, deleted the moment their person reads them, at
   `expires_at` (an attach's answer waits up to two minutes), and when the computer disconnects / the account closes / remote control is turned off.
 
-Additive only: no backfill, no row rewritten. Why a running old revision lives with it: it never names `pair_attach` (it writes only the words it knew, and every one of them still passes the new CHECK — the old ones PLUS one), and no row an
-old revision reads is of the new kind (the server that creates `pair_attach` rows is this revision). Downgrade deletes the `pair_attach` rows (and the ask rows that hang from them), puts the old CHECK back.
+Additive only: no backfill, no row rewritten. Why a running old revision lives with it: it never names `pair_attach` (it writes only the words it knew, and every one of them still passes the new CHECK — the old ones PLUS one). One thing an old
+revision can do while both run side by side: its device stream reads every queued command of the computer, so a `pair_attach` row made by a new pod can reach a connected computer through an old pod. A computer that does not know the word refuses it as
+`schema_rejected` (an unknown kind is never run), the row ends `rejected`, and the phone shows its own «could not» line — nothing is opened, kept or paid for, and the next ask goes through once the roll-out is complete. The ask is made by a person's own
+tap, never by a background job. Downgrade deletes the `pair_attach` rows (and the ask rows that hang from them), puts the old CHECK back.
 
 Revision ID: 0529
 Revises: 0528
