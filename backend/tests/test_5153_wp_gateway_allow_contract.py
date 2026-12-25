@@ -866,8 +866,18 @@ RESPONSE_KEYS = ["kind", "success_statuses", "extra_top_level_keys"]
 _PASS_THROUGH = re.compile(r"return\s+proxyToFastapi(?:WithParams)?\(")
 # anything that makes the web route author its own answer: a pass-through handler holds none of these
 _OWN_ANSWER = re.compile(r"\bapiSuccess\w*\b|\bapiError\b|\bNextResponse\b|\bnew\s+Response\b|\bResponse\.json\b|\.json\s*\(")
-_STATUS_201 = re.compile(r"apiSuccess\([^;]*?,\s*201\s*\)", re.S)
+_STATUS_201 = re.compile(r"apiSuccess\w*\([^;]*?,\s*201\s*,?\s*\)", re.S)  # (the whole apiSuccess family: `apiSuccessNoStore(…, undefined, 201)` of the one-time key answer is a 201 too — story 5236, PR 6468)
 _REDIRECT_OR_COOKIE = re.compile(r"\bredirect\b|\.cookies\b|\bcookies\s*\(", re.I)
+
+
+def test_the_201_reader_reads_the_whole_apisuccess_family() -> None:
+    """[story 5236] the answer cell's status is read off the handler text: a handler that answers `apiSuccessNoStore(data, undefined, 201)` (the new key's plaintext must not be cached) gives 201 exactly as `apiSuccess(data, undefined, 201)` does,
+    and an `apiSuccess…` call that gives no 201 does not read as one. Narrowing the pattern back to the bare `apiSuccess(` name turns the first line red (it was the CI of develop after PR 6468)."""
+    assert _STATUS_201.search("return apiSuccessNoStore({ key }, undefined, 201);")
+    assert _STATUS_201.search("return apiSuccess({ key }, undefined, 201);")
+    assert _STATUS_201.search("return apiSuccessNoStore(\n  { key },\n  undefined,\n  201,\n);")
+    assert not _STATUS_201.search("return apiSuccessNoStore({ key });")
+    assert not _STATUS_201.search("return apiSuccess({ n: 201 }); const x = f(1, 201);")
 
 
 def _handler_texts(r: dict) -> tuple[str, str]:
