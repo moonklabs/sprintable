@@ -54,16 +54,18 @@ function Face({ agent, size, decorative }: { agent: AgentRow; size?: number; /**
   return <Avatar name={agent.name} actorType="agent" avatarUrl={agent.avatar_url} runtimeType={agent.runtime_type} presenceStatus={agent.presence_status} size={size} decorative={decorative} />;
 }
 
-/** the connection mark, by the rule of the main computer's rows (story 5237 — `connect-rules-v3-agents.tsx` for the same list of agents · `agent-management-tab.tsx` for the switched-off chip): a switched-off agent is a chip of the main computer's word («비활성»); the SYSTEM sender
+/** the connection mark, by the rule of the main computer's rows (story 5237 — `connect-rules-v3-agents.tsx` for the same list of agents · `agent-management-tab.tsx` for the switched-off chip): a switched-off agent is a chip of the main computer's word («비활성» — beside «연결 안 됨» when that holds too); the SYSTEM sender
  * is never told «not connected» (it is not something to connect — the main computer says so in a sentence, drawn in the one agent's screen); an agent that is not connected is the needs-hand chip with the main computer's word; the rest read «연결됨» as plain words —
  * NO green dot of its own, so the avatar's presence dot is the only dot of the row (a green «연결됨» chip beside a hollow «offline» dot read as two answers to one question) */
 function StateChip({ agent }: { agent: AgentRow }) {
   const ts = useTranslations('settings');
   const ta = useTranslations('agents');
   const tr = useTranslations('connectRulesV3');
-  if (!agent.is_active) return <Chip data-testid="paired-agents-off">{ts('agentInactiveBadge')}</Chip>;
-  if (isSystemPublisher(agent.runtime_type)) return null;
-  if (agent.verified === false) return <Chip tone="needs-hand" data-testid="paired-agents-not-connected">{ta('agentNotConnected')}</Chip>;
+  // (the list of a second computer holds the ACTIVE agents only — the server filters — so the switched-off chip is a defence for a one-agent read that comes after an agent was switched off; it sits BESIDE «연결 안 됨», as the main computer's row draws both)
+  const off = agent.is_active ? null : <Chip data-testid="paired-agents-off">{ts('agentInactiveBadge')}</Chip>;
+  if (isSystemPublisher(agent.runtime_type)) return off;
+  if (agent.verified === false) return <>{off}<Chip tone="needs-hand" data-testid="paired-agents-not-connected">{ta('agentNotConnected')}</Chip></>;
+  if (off) return off;
   return <span className="shrink-0 text-ds-small text-ds-ink-3" data-testid="paired-agents-connected">{tr('agentConnected')}</span>;
 }
 

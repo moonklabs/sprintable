@@ -71,7 +71,7 @@ const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.ur
 describe('the agents screen', () => {
   it('⭐ lists the agents by name with what each is and whether it is connected (a person\'s row and a row without a real id are left out), and asks for nothing outside the table', async () => {
     await show();
-    expect(rows().map((r) => r.textContent)).toEqual(['산산티아고developer · Claude Code · 온라인연결됨', '대대기 중Claude Code · 오프라인연결 안 됨', '꺼꺼진 에이전트developer · Claude Code · 온라인비활성']);
+    expect(rows().map((r) => r.textContent)).toEqual(['산산티아고developer · Claude Code · 온라인연결됨', '대대기 중Claude Code · 오프라인연결 안 됨', '꺼꺼진 에이전트developer · Claude Code · 온라인비활성연결 안 됨']);
     expect(document.body.textContent).not.toContain('사람'); expect(document.body.textContent).not.toContain('깨진');
     expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
     expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/team-members?type=agent']);
@@ -134,7 +134,7 @@ describe('the agents screen', () => {
     expect(offline!.querySelector('[data-testid="paired-agents-not-connected"]')?.textContent).toBe('연결 안 됨');
     expect(offline!.querySelector('[data-testid="paired-agents-not-connected"]')?.getAttribute('data-slot')).toBe('ds-chip');
     expect(off!.querySelector('[data-testid="paired-agents-off"]')?.textContent).toBe('비활성');
-    expect(off!.querySelector('[data-testid="paired-agents-connected"]')).toBeNull(); expect(off!.querySelector('[data-testid="paired-agents-not-connected"]')).toBeNull();
+    expect(off!.querySelector('[data-testid="paired-agents-connected"]')).toBeNull(); expect(off!.querySelector('[data-testid="paired-agents-not-connected"]')?.textContent).toBe('연결 안 됨'); // (both chips, as the main computer's row draws them — the server sends active agents only, so this row is a defence)
     expect(rows().map((r) => r.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent)).toEqual(['developer · Claude Code · 온라인', 'Claude Code · 오프라인', 'developer · Claude Code · 온라인']);
   });
 
