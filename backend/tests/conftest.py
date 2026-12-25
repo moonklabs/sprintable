@@ -685,8 +685,8 @@ DESTRUCTIVE_DRAIN_TIMEOUT_S = 10.0
 _DRAIN_ROUNDS = 5  # 배달이 또 배달을 띄울 수 있어(after_commit 사슬) 빌 때까지 몇 번
 
 
-async def drain_global_background_work(timeout: float = DESTRUCTIVE_DRAIN_TIMEOUT_S, *, fail_on_leftover: bool = True) -> None:
-    """이 루프에 뜬 `fire_and_forget` 작업을 끝까지 기다린 뒤 전역 엔진 풀을 닫는다. 상한을 넘기면 남은 작업을 취소하고 이름과 함께 실패(`fail_on_leftover=False`면 취소만 — story 5246 비파괴 쪽)."""
+async def drain_global_background_work(timeout: float = DESTRUCTIVE_DRAIN_TIMEOUT_S) -> None:
+    """이 루프에 뜬 `fire_and_forget` 작업을 끝까지 기다린 뒤 전역 엔진 풀을 닫는다. 상한을 넘기면 남은 작업을 취소하고 이름과 함께 실패."""
     import asyncio
 
     from app.core.database import engine as _global_engine
@@ -706,7 +706,7 @@ async def drain_global_background_work(timeout: float = DESTRUCTIVE_DRAIN_TIMEOU
             await asyncio.gather(*still, return_exceptions=True)
             break
     await _global_engine.dispose()
-    if leftover and fail_on_leftover:
+    if leftover:
         pytest.fail(
             f"story #4395 — 테스트가 끝났는데 배경 작업이 {timeout:g}s 안에 안 끝남(취소함): {', '.join(leftover)} — "
             "트랜잭션을 연 채 멈춘 작업은 다음 테스트 리셋을 막는다",
@@ -721,11 +721,39 @@ async def drain_global_background_work(timeout: float = DESTRUCTIVE_DRAIN_TIMEOU
 # destructive tests were given the drain in story 4395; the same wait is taken here: the loop's own background work is awaited (bounded, and what is still running
 # after the bound is cancelled — which closes its connection), THEN the pool is disposed. A leftover does not fail the test here (it did not before); a session that
 # still stays open is named AND failed by the guard below.
-NON_DESTRUCTIVE_DRAIN_TIMEOUT_S = 5.0
+NON_DESTRUCTIVE_DRAIN_TIMEOUT_S = 5.0  # ONE bound for the whole settle step (not per round) — the test timeout is 30 s
+_SETTLE_CANCEL_GRACE_S = 2.0  # a task that swallows its cancellation is not waited for longer than this
+
+
+async def settle_global_background_work(timeout: float | None = None) -> None:
+    """end of a NON-destructive async test (story 5246): await this loop's `fire_and_forget` work for at most `timeout` seconds IN TOTAL, cancel what is still running (a cancelled
+    task gives its connection back), wait for the cancellations at most `_SETTLE_CANCEL_GRACE_S`, then dispose the pool. Never fails the test."""
+    import asyncio
+
+    from app.core.database import engine as _global_engine
+    from app.services import pg_pubsub
+
+    bound = NON_DESTRUCTIVE_DRAIN_TIMEOUT_S if timeout is None else timeout
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + bound
+    try:
+        while True:
+            pending = [t for t in pg_pubsub._background_tasks if not t.done() and t.get_loop() is loop]  # a delivery may start another one: look again
+            if not pending:
+                break
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                for t in pending:
+                    t.cancel()
+                await asyncio.wait(pending, timeout=_SETTLE_CANCEL_GRACE_S)
+                break
+            await asyncio.wait(pending, timeout=remaining)
+    finally:
+        await _global_engine.dispose()
 
 
 async def _dispose_global_engine() -> None:
-    await drain_global_background_work(NON_DESTRUCTIVE_DRAIN_TIMEOUT_S, fail_on_leftover=False)
+    await settle_global_background_work()
 
 
 def _in_test_loop(test_fn, after, mark: str):
@@ -897,6 +925,22 @@ def note_idle_in_transaction_after_test(url: str, nodeid: str, second_look_s: fl
     return line
 
 
+_IDLE_TX_FAIL_SECOND_LOOK_S = 1.0  # the failing guard looks twice a second apart: a commit or a teardown that is still crossing the wire is not a leak
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _idle_in_transaction_sessions_already_open_at_the_start_are_not_this_runs():
+    """story 5246 — the guard below fails the test that LEFT a session. What was already open when the run began (an earlier run's leftover on a shared database, another process) is
+    not this run's to blame or to end: it counts as named from the start."""
+    url = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
+    if url:
+        try:
+            _IDLE_TX_NAMED.update((r[0], r[3]) for r in _idle_tx_rows(_idle_tx_probe_engine(url)))
+        except Exception:  # noqa: BLE001 — a probe that cannot look says nothing
+            pass
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _name_an_idle_in_transaction_session_left_by_a_non_destructive_test(request):
     yield
@@ -904,7 +948,7 @@ def _name_an_idle_in_transaction_session_left_by_a_non_destructive_test(request)
         return  # the destructive tests have their own guard above (and fail on it)
     url = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
     if url:
-        line = note_idle_in_transaction_after_test(url, request.node.nodeid)
+        line = note_idle_in_transaction_after_test(url, request.node.nodeid, second_look_s=_IDLE_TX_FAIL_SECOND_LOOK_S)
         if line is not None:
             fail_on_idle_in_transaction(url, request.node.nodeid, line)
 
@@ -912,18 +956,22 @@ def _name_an_idle_in_transaction_session_left_by_a_non_destructive_test(request)
 def fail_on_idle_in_transaction(url: str, nodeid: str, line: str) -> None:
     """story 5246 — the naming step (5153) became a failure: a session a test left idle in a transaction holds the vacuum horizon of the database for every test after it
     (test_5139's «≤ 12 buffers» was red twice, develop 12-21 and 12-25 — the holder was named in its failure text but the test that left it passed). The test that left it fails,
-    by its own name, with the holder's last statement; the sessions are ended first so the next test is not held back (the destructive guard does the same)."""
+    by its own name, with the holder's last statement; the sessions named by THIS look are ended first so the next test is not held back (the destructive guard does the same).
+    A session that could not be ended is said so in the failure."""
     pids = list(_IDLE_TX_LAST_PIDS)
+    ended: list[int] = []
     try:
         engine = _idle_tx_probe_engine(url)
         with engine.connect() as conn:
             for pid in pids:
-                conn.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+                if conn.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid}).scalar():
+                    ended.append(pid)
     except Exception:  # noqa: BLE001 — ending them is best effort; the failure below is the point
         pass
+    not_ended = [pid for pid in pids if pid not in ended]
     pytest.fail(
-        f"story 5246 — {line} — the session(s) were ended. Close the session (`async with`) or commit/roll back; a background task of the test is awaited by the conftest (settle step), "
-        "so a leftover here is a connection that is still held after that",
+        f"story 5246 — {line} — ended: {ended or 'none'}" + (f" · COULD NOT END: {not_ended} (they stay open for the rest of the run)" if not_ended else "") +
+        ". Close the session (`async with`) or commit/roll back; the conftest already awaits the test's background tasks (settle step), so what is left here is a connection still held after that",
         pytrace=False,
     )
 
