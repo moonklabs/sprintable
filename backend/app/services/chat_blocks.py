@@ -12,12 +12,16 @@ refuses the whole message with 422 naming the block, never a card made of it.
 from __future__ import annotations
 
 import json
+import re
 import uuid
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 BLOCK_TYPES: tuple[str, ...] = ("header", "text", "fields", "divider", "context", "ref", "progress", "table",
-                                "status", "stat", "steps", "checklist", "code", "details", "next", "chart", "choices", "actions")
-ANSWER_BLOCK_TYPES: tuple[str, ...] = ("choices", "actions")  # (story 5062 K2: the blocks a PERSON answers by pressing)
+                                "status", "stat", "steps", "checklist", "code", "details", "next", "chart", "choices", "actions", "form")
+ANSWER_BLOCK_TYPES: tuple[str, ...] = ("choices", "actions", "form")  # (story 5062 K2: the blocks a PERSON answers by pressing · story 5242: `form` is answered by SENDING its fields once)
+PRESS_BLOCK_TYPES: tuple[str, ...] = ("choices", "actions")  # (one `value` comes back) — a `form` brings `values` instead
 ACTION_STYLES: tuple[str, ...] = ("primary", "danger")
 PROGRESS_STATUSES: tuple[str, ...] = ("pending", "active", "done", "blocked")
 # story 5066 (K5) — the words of the v2 blocks (meaning only; colour · icon · look are the design system's). `image` and `links` are not here yet: what an address in a block may be is the PO's call (K5 note).
@@ -75,15 +79,44 @@ MAX_ACTIONS = 4
 MAX_ACTION_LABEL = 40
 MAX_ACTION_CONFIRM = 120
 MAX_SUMMARY = 500  # (the words that stand for the blocks in `content`)
+# story 5242 — the `form` block: 1..10 input fields in one card, sent back ONCE as `values` ({field id: value}).
+FORM_FIELD_KINDS: tuple[str, ...] = ("text", "date", "check", "multi", "slider")
+DATE_MODES: tuple[str, ...] = ("date", "datetime")
+MAX_FORM_FIELDS = 10
+MAX_FORM_TITLE = 80
+MAX_FORM_SUBMIT = 40
+MAX_FORM_LABEL = 80
+MAX_FORM_HINT = 120
+MAX_FIELD_ID = 32
+MAX_TEXT_LENGTH = 2000      # (one text field's own cap)
+DEFAULT_TEXT_LENGTH = 500
+MAX_TEXT_TOTAL = 2000       # (the sum of the text fields' caps: what a form can carry in words)
+MIN_MULTI_OPTIONS = 2
+MAX_MULTI_OPTIONS = 10
+MAX_MULTI_VALUE = 32
+MAX_SLIDER_STEPS = 1000
+MAX_SLIDER_ABS = 1_000_000_000
+MAX_DATE_TEXT = 40
+_FIELD_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# (a moment ALWAYS carries its offset: «Z» or ±HH:MM — a clock time without one is read differently by whoever reads it)
+_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$")
 
 
 class InvalidBlocksError(ValueError):
     """The list does not fit the vocabulary. `index` is the block (None for the list as a whole); the message is the reason, in English — it is for the agent that sent it (a developer-facing tool answer), never shown to a person."""
 
-    def __init__(self, index: int | None, reason: str) -> None:
+    def __init__(self, index: int | None, reason: str, field: int | None = None) -> None:
         self.index = index
         self.reason = reason
-        super().__init__(reason if index is None else f"blocks[{index}]: {reason}")
+        self.field = field  # (story 5242: the input field of a `form` block that does not fit — «blocks[i].fields[j]: reason»)
+        if index is None:
+            super().__init__(reason)
+        elif field is None:
+            super().__init__(f"blocks[{index}]: {reason}")
+        else:
+            super().__init__(f"blocks[{index}].fields[{field}]: {reason}")
 
 
 def _text(v: Any, limit: int, what: str, *, index: int, required: bool = True) -> str | None:
@@ -206,6 +239,253 @@ def _normalize_answer_block(i: int, t: str, raw: dict[str, Any]) -> dict[str, An
     return {"type": t, "actions": out_a}
 
 
+def _form_number(v: Any, what: str, *, i: int, j: int) -> Decimal:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise InvalidBlocksError(i, f"{what} must be a number", j)
+    try:
+        d = Decimal(str(v))
+    except InvalidOperation:
+        raise InvalidBlocksError(i, f"{what} must be a number", j) from None
+    if not d.is_finite() or abs(d) > MAX_SLIDER_ABS:
+        raise InvalidBlocksError(i, f"{what} must be a finite number within ±{MAX_SLIDER_ABS}", j)
+    return d
+
+
+def _number_out(d: Decimal) -> int | float:
+    return int(d) if d == d.to_integral_value() else float(d)
+
+
+def parse_form_moment(v: Any, mode: str) -> date | datetime | None:
+    """a stored / sent `date` (YYYY-MM-DD) or `datetime` (ISO 8601 WITH its offset) text → the value, or None when it does not fit."""
+    if not isinstance(v, str) or len(v) > MAX_DATE_TEXT:
+        return None
+    try:
+        if mode == "date":
+            return date.fromisoformat(v) if _DATE_RE.match(v) else None
+        if not _DATETIME_RE.match(v):
+            return None
+        d = datetime.fromisoformat(v)
+        return d if d.tzinfo is not None else None
+    except ValueError:
+        return None
+
+
+def _form_field(i: int, j: int, f: Any, seen: set[str]) -> dict[str, Any]:
+    if not isinstance(f, dict):
+        raise InvalidBlocksError(i, "a field must be an object", j)
+
+    def bad(reason: str) -> InvalidBlocksError:
+        return InvalidBlocksError(i, reason, j)
+
+    fid = f.get("id")
+    if not isinstance(fid, str) or not _FIELD_ID_RE.match(fid):
+        raise bad(f"id must be lowercase letters, digits or _ (starting with a letter, at most {MAX_FIELD_ID} characters)")
+    if fid in seen:
+        raise bad(f"id {fid!r} is used twice")
+    seen.add(fid)
+    kind = f.get("kind")
+    if kind not in FORM_FIELD_KINDS:
+        raise bad(f"kind must be one of {list(FORM_FIELD_KINDS)}")
+    out: dict[str, Any] = {"id": fid, "kind": kind}
+    try:
+        out["label"] = _text(f.get("label"), MAX_FORM_LABEL, "label", index=i)
+        hint = _text(f.get("hint"), MAX_FORM_HINT, "hint", index=i, required=False)
+    except InvalidBlocksError as e:
+        raise bad(e.reason) from None
+    if hint is not None:
+        out["hint"] = hint
+    required = f.get("required")
+    if required is not None and not isinstance(required, bool):
+        raise bad("required must be true or false")
+    if required:
+        out["required"] = True
+    if kind == "text":
+        n = f.get("max_length", DEFAULT_TEXT_LENGTH)
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_TEXT_LENGTH:
+            raise bad(f"max_length must be a whole number 1..{MAX_TEXT_LENGTH}")
+        out["max_length"] = n
+        ml = f.get("multiline")
+        if ml is not None and not isinstance(ml, bool):
+            raise bad("multiline must be true or false")
+        if ml:
+            out["multiline"] = True
+    elif kind == "date":
+        mode = f.get("mode", "date")
+        if mode not in DATE_MODES:
+            raise bad(f"mode must be one of {list(DATE_MODES)}")
+        out["mode"] = mode
+        for bound in ("min", "max"):
+            if f.get(bound) is not None:
+                if parse_form_moment(f[bound], mode) is None:
+                    raise bad(f"{bound} must be {'YYYY-MM-DD' if mode == 'date' else 'an ISO 8601 time with its offset (Z or +HH:MM)'}")
+                out[bound] = f[bound]
+        if "min" in out and "max" in out and parse_form_moment(out["min"], mode) > parse_form_moment(out["max"], mode):  # type: ignore[operator]
+            raise bad("min is after max")
+    elif kind == "check":
+        pass
+    elif kind == "multi":
+        options = f.get("options")
+        if not isinstance(options, list) or not MIN_MULTI_OPTIONS <= len(options) <= MAX_MULTI_OPTIONS:
+            raise bad(f"options must be a list of {MIN_MULTI_OPTIONS}..{MAX_MULTI_OPTIONS} entries")
+        opts: list[dict[str, Any]] = []
+        seen_o: set[str] = set()
+        for k, o in enumerate(options):
+            if not isinstance(o, dict):
+                raise bad(f"options[{k}] must be {{value, label}}")
+            v = o.get("value")
+            if not isinstance(v, str) or not _SLUG_RE.match(v):
+                raise bad(f"options[{k}].value must be lowercase letters, digits, _ or - (at most {MAX_MULTI_VALUE} characters)")
+            if v in seen_o:
+                raise bad(f"options[{k}].value {v!r} is used twice")
+            seen_o.add(v)
+            try:
+                lab = _text(o.get("label"), MAX_ANSWER_LABEL, f"options[{k}].label", index=i)
+            except InvalidBlocksError as e:
+                raise bad(e.reason) from None
+            opts.append({"value": v, "label": lab})
+        out["options"] = opts
+        for bound in ("min", "max"):
+            if f.get(bound) is not None:
+                n = f[bound]
+                if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= len(opts):
+                    raise bad(f"{bound} must be a whole number 0..{len(opts)}")
+                out[bound] = n
+        if "min" in out and "max" in out and out["min"] > out["max"]:
+            raise bad("min is more than max")
+    else:  # slider
+        lo = _form_number(f.get("min"), "min", i=i, j=j)
+        hi = _form_number(f.get("max"), "max", i=i, j=j)
+        step = _form_number(f.get("step", 1), "step", i=i, j=j)
+        if hi <= lo:
+            raise bad("max must be more than min")
+        if step <= 0:
+            raise bad("step must be more than 0")
+        if (hi - lo) / step > MAX_SLIDER_STEPS:
+            raise bad(f"the slider has more than {MAX_SLIDER_STEPS} steps")
+        out.update({"min": _number_out(lo), "max": _number_out(hi), "step": _number_out(step)})
+        if f.get("default") is not None:
+            d = _form_number(f["default"], "default", i=i, j=j)
+            if not lo <= d <= hi or (d - lo) % step != 0:
+                raise bad("default must be inside min..max and on a step")
+            out["default"] = _number_out(d)
+    return out
+
+
+def _normalize_form(i: int, raw: dict[str, Any]) -> dict[str, Any]:
+    """story 5242 — `form`: 1..10 input fields (text · date · check · multi · slider) in ONE card, sent back once as `values` by a PERSON. A field that does not fit is named by its place: «blocks[i].fields[j]: reason»."""
+    fields = raw.get("fields")
+    if not isinstance(fields, list) or not 1 <= len(fields) <= MAX_FORM_FIELDS:
+        raise InvalidBlocksError(i, f"fields must be a list of 1..{MAX_FORM_FIELDS} entries")
+    seen: set[str] = set()
+    out_fields = [_form_field(i, j, f, seen) for j, f in enumerate(fields)]
+    total = sum(f["max_length"] for f in out_fields if f["kind"] == "text")
+    if total > MAX_TEXT_TOTAL:
+        raise InvalidBlocksError(i, f"the text fields together allow {total} characters; at most {MAX_TEXT_TOTAL}")
+    out: dict[str, Any] = {"type": "form", "fields": out_fields}
+    title = _text(raw.get("title"), MAX_FORM_TITLE, "title", index=i, required=False)
+    if title is not None:
+        out["title"] = title
+    submit = _text(raw.get("submit_label"), MAX_FORM_SUBMIT, "submit_label", index=i, required=False)
+    if submit is not None:
+        out["submit_label"] = submit
+    return out
+
+
+class FormValuesError(ValueError):
+    """a `values` entry that does not fit the stored field: `field` is its id (None for the object as a whole)."""
+
+    def __init__(self, field: str | None, reason: str) -> None:
+        self.field = field
+        self.reason = reason
+        super().__init__(reason if field is None else f"values.{field}: {reason}")
+
+
+def validate_form_values(block: dict[str, Any], values: Any) -> dict[str, Any]:
+    """story 5242 — what a PERSON sent for a stored `form` block, checked against the STORED fields (never against what the screen thinks): an id the form does not have · a missing required field · a kind · a length ·
+    a date shape · a moment without its offset · a slider off its range or step · a count of picks → `FormValuesError`. Returns the values as kept: only the fields that have a value (an empty optional text · an
+    unticked-and-untouched optional field is left out; `check` is kept as true/false)."""
+    if not isinstance(values, dict):
+        raise FormValuesError(None, "values must be an object {field id: value}")
+    fields = {f["id"]: f for f in block["fields"]}
+    for k in values:
+        if k not in fields:
+            raise FormValuesError(str(k)[:MAX_FIELD_ID], "the form has no such field")
+    out: dict[str, Any] = {}
+    for f in block["fields"]:
+        fid, kind = f["id"], f["kind"]
+        v = values.get(fid)
+        if kind == "text":
+            if v is None or v == "":
+                if f.get("required"):
+                    raise FormValuesError(fid, "is required")
+                continue
+            if not isinstance(v, str):
+                raise FormValuesError(fid, "must be a string")
+            if f.get("required") and not v.strip():
+                raise FormValuesError(fid, "is required")
+            if len(v) > f["max_length"]:
+                raise FormValuesError(fid, f"is longer than {f['max_length']} characters")
+            out[fid] = v
+        elif kind == "date":
+            if v is None or v == "":
+                if f.get("required"):
+                    raise FormValuesError(fid, "is required")
+                continue
+            m = parse_form_moment(v, f["mode"])
+            if m is None:
+                raise FormValuesError(fid, "must be YYYY-MM-DD" if f["mode"] == "date" else "must be an ISO 8601 time with its offset (Z or +HH:MM)")
+            if "min" in f and m < parse_form_moment(f["min"], f["mode"]):  # type: ignore[operator]
+                raise FormValuesError(fid, f"is before {f['min']}")
+            if "max" in f and m > parse_form_moment(f["max"], f["mode"]):  # type: ignore[operator]
+                raise FormValuesError(fid, f"is after {f['max']}")
+            out[fid] = v
+        elif kind == "check":
+            if v is None:
+                if f.get("required"):
+                    raise FormValuesError(fid, "must be ticked")
+                continue
+            if not isinstance(v, bool):
+                raise FormValuesError(fid, "must be true or false")
+            if f.get("required") and not v:
+                raise FormValuesError(fid, "must be ticked")
+            out[fid] = v
+        elif kind == "multi":
+            if v is None:
+                v = []
+            if not isinstance(v, list) or any(not isinstance(x, str) for x in v):
+                raise FormValuesError(fid, "must be a list of option values")
+            allowed = {o["value"] for o in f["options"]}
+            if len(set(v)) != len(v):
+                raise FormValuesError(fid, "has a value twice")
+            if any(x not in allowed for x in v):
+                raise FormValuesError(fid, "has a value that is not one of the options")
+            lo = max(f.get("min", 0), 1 if f.get("required") else 0)
+            if len(v) < lo:
+                raise FormValuesError(fid, f"needs at least {lo} pick(s)")
+            if "max" in f and len(v) > f["max"]:
+                raise FormValuesError(fid, f"allows at most {f['max']} pick(s)")
+            if v:
+                out[fid] = v
+        else:  # slider
+            if v is None:
+                if f.get("required"):
+                    raise FormValuesError(fid, "is required")
+                continue
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise FormValuesError(fid, "must be a number")
+            try:
+                d = Decimal(str(v))
+            except InvalidOperation:
+                raise FormValuesError(fid, "must be a number") from None
+            lo, hi, step = Decimal(str(f["min"])), Decimal(str(f["max"])), Decimal(str(f["step"]))
+            if not d.is_finite() or not lo <= d <= hi:
+                raise FormValuesError(fid, f"must be between {f['min']} and {f['max']}")
+            if (d - lo) % step != 0:
+                raise FormValuesError(fid, f"must be on a step of {f['step']} from {f['min']}")
+            out[fid] = _number_out(d)
+    return out
+
+
 def answer_options(block: dict[str, Any]) -> list[dict[str, Any]]:
     """the pressable entries of a stored `choices` / `actions` block (each carries `value` · `label`)."""
     return list(block.get("options") or block.get("actions") or [])
@@ -226,7 +506,9 @@ def _normalize_block(i: int, raw: Any) -> dict[str, Any]:
         return {"type": t, "text": _text(raw.get("text"), MAX_CONTEXT, "text", index=i)}
     if t == "divider":
         return {"type": t}
-    if t in ANSWER_BLOCK_TYPES:
+    if t == "form":
+        return _normalize_form(i, raw)
+    if t in PRESS_BLOCK_TYPES:
         return _normalize_answer_block(i, t, raw)
     if t == "fields":
         fields = raw.get("fields")
@@ -454,5 +736,8 @@ def summary_text(blocks: list[dict[str, Any]], locale: str) -> str:
     ask = next((b for b in blocks if b["type"] == "choices"), None)
     if ask is not None:
         lines.append(f"{ask['question']}: " + " · ".join(o["label"] for o in ask["options"]))
+    form = next((b for b in blocks if b["type"] == "form"), None)
+    if form is not None:
+        lines.append((form.get("title") or t("chat_blocks.form_asks", locale)) + ": " + " · ".join(f["label"] for f in form["fields"]))
     lines.append(t("chat_blocks.summary_count", locale, n=len(blocks)))
     return "\n".join(lines)[:MAX_SUMMARY]

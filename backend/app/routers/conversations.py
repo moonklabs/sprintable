@@ -3149,7 +3149,17 @@ class BlockAnswerBody(BaseModel):
     """story 5062 (K2) — the press: the stored option's `value` (the label is read from the STORED block, never from here)."""
 
     model_config = ConfigDict(extra="forbid")
-    value: str = Field(min_length=1, max_length=64)
+    value: str | None = Field(default=None, min_length=1, max_length=64)
+    # story 5242 — a `form` block is answered with `values` ({field id: value}), a choices / actions block with `value`: exactly ONE of the two (what each block takes is checked against the STORED block in `answer_block`)
+    values: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _one_of_value_or_values(self) -> "BlockAnswerBody":
+        if (self.value is None) == (self.values is None):
+            raise ValueError("send exactly one of `value` (a button block) or `values` (a form block)")
+        if self.values is not None and len(self.values) > 10:
+            raise ValueError("`values` has more than 10 entries")
+        return self
 
 
 async def _announce_block_answered(
@@ -3196,7 +3206,7 @@ async def answer_message_block(
     member = await _resolve_room_member(auth, org_id, db, conversation_id)
     try:
         answer, msg, conv, line = await answer_block(
-            db, org_id=org_id, conversation_id=conversation_id, message_id=message_id, block_index=block_index, value=body.value, member=member,
+            db, org_id=org_id, conversation_id=conversation_id, message_id=message_id, block_index=block_index, value=body.value, values=body.values, member=member,
         )
     except BlockAnswerError as e:
         await db.rollback()

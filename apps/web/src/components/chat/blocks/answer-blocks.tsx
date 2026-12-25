@@ -17,19 +17,22 @@ import { ChoicesBody } from './choices-card-face';
  */
 type PressResult = { kind: 'ok' | 'stood'; answer: BlockAnswer } | { kind: 'failed' };
 
-function usePress(conversationId: string, messageId: string, blockIndex: number) {
+export function usePress(conversationId: string, messageId: string, blockIndex: number) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // story 5242: WHY it did not go (a form says more than «press again»): 0 = the request never answered (a lost line · a refusing gateway) · else the server's status
+  const [status, setStatus] = useState<number | null>(null);
   const busyRef = useRef(false);
-  const press = useCallback(async (value: string): Promise<void> => {
+  const send = useCallback(async (payload: { value: string } | { values: Record<string, unknown> }): Promise<void> => {
     if (busyRef.current) return; // (one press at a time — the server keeps the first anyway)
     busyRef.current = true;
     setBusy(true);
     setFailed(false);
+    setStatus(null);
     let result: PressResult = { kind: 'failed' };
     try {
       const res = await fetchWithAuth(`/api/conversations/${conversationId}/messages/${messageId}/blocks/${blockIndex}/answer`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
       const body = (await res.json().catch(() => null)) as { data?: { answer?: unknown } | null; answer?: unknown; error?: { answer?: unknown } | null } | null;
       if (res.ok) {
@@ -38,16 +41,19 @@ function usePress(conversationId: string, messageId: string, blockIndex: number)
       } else if (res.status === 409) {
         const a = parseAnswer(body?.error?.answer);
         if (a) result = { kind: 'stood', answer: a };
+      } else {
+        setStatus(res.status);
       }
     } catch {
-      // (a network failure: the card stays open and says so)
+      setStatus(0); // (a network failure: the card stays open and says so)
     }
     busyRef.current = false;
     setBusy(false);
     if (result.kind === 'failed') { setFailed(true); return; }
     announceChatBlockAnswered({ conversationId, messageId, blockIndex, answer: result.answer });
   }, [conversationId, messageId, blockIndex]);
-  return { press, busy, failed };
+  const press = useCallback((value: string): Promise<void> => send({ value }), [send]);
+  return { press, send, busy, failed, status };
 }
 
 export function ChoicesAnswerBlock({ block, conversationId, messageId, answers }: { block: ChoicesBlock; conversationId: string; messageId: string; answers: BlockAnswers | null }) {

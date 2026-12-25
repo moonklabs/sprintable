@@ -1441,6 +1441,11 @@ _CATALOG: dict[str, dict[str, str]] = {
     # story 5062 (K2) — the line a PERSON's press on a card leaves in the room (what the agent that sent the card receives: who · which · among what)
     "chat_blocks.answered_choice": {"ko": "{name}님의 선택: {label} (선택지: {options})", "en": "{name} chose: {label} (options: {options})"},
     "chat_blocks.answered_action": {"ko": "{name}님이 단추를 눌렀어요: {label} (단추: {options})", "en": "{name} pressed: {label} (buttons: {options})"},
+    # story 5242 — the `form` card: what it says it asks · the line a SENT form leaves in the room (the words are cut short: the whole values are in `metadata.block_answer.values`)
+    "chat_blocks.form_asks": {"ko": "입력 요청", "en": "Input asked"},
+    "chat_blocks.answered_form": {"ko": "{name}님이 입력을 보냈어요 — {summary}", "en": "{name} sent the input — {summary}"},
+    "chat_blocks.form_yes": {"ko": "예", "en": "yes"},
+    "chat_blocks.form_no": {"ko": "아니요", "en": "no"},
     "chat_blocks.someone": {"ko": "누군가", "en": "Someone"},  # (a person whose display name is not known: the line still says it was a person)
     "chat_blocks.answered_decision": {"ko": "'{question}' — {name}님의 선택: {label}", "en": "'{question}' — {name} chose: {label}"},
     "chat_blocks.answered_decision_note": {"ko": "덧붙인 말: {note}", "en": "Note: {note}"},

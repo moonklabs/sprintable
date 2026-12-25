@@ -68,6 +68,7 @@ export function BlockCard({ blocks, renderRef, onOpenItem, frame, answerSlot, re
             case 'chart': return <ChartBlockFace key={i} block={b} />;
             case 'actions': return isAnswerBlock(b) ? (answerSlot ? <div key={i} className="min-w-0">{answerSlot(b)}</div> : null) : <ActionsBlockFace key={i} block={b} />;
             case 'choices': return isAnswerBlock(b) ? (answerSlot ? <div key={i} className="min-w-0">{answerSlot(b)}</div> : null) : <ChoiceListFace key={i} block={b} />;
+            case 'form': return isAnswerBlock(b) ? (answerSlot ? <div key={i} className="min-w-0">{answerSlot(b)}</div> : null) : null;
             case 'input': return <InputBlockFace key={i} block={b} />;
             default: return null; // header (past the first) · an unknown type: not drawn
           }

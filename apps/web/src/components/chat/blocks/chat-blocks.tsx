@@ -10,6 +10,7 @@ import { OnMainComputerLine } from '@/components/chat/on-main-computer-line';
 import { chatOnlyCardReadable, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import type { BlockAnswers } from '@/lib/chat-block-answers';
 import { ActionsAnswerBlock, ChoicesAnswerBlock } from './answer-blocks';
+import { FormAnswerBlock } from './form-answer-block';
 import { BlockCard } from './block-card';
 import { presetIcon } from './block-presets';
 import { isAnswerBlock, type ChatBlock } from './block-types';
@@ -46,7 +47,9 @@ export function ChatBlocks({ blocks, preset, conversationId, messageId, answers 
       frame={{ icon: presetIcon(preset), ...(waiting ? { needsHand: t('blockChoicesNeedsHand') } : {}), ...(updated ? { foot: <UpdatedLine time={updatedTime} n={updated.n} /> } : {}) }}
       answerSlot={canAnswer ? (b) => (b.type === 'choices'
         ? <ChoicesAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />
-        : <ActionsAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />) : undefined}
+        : b.type === 'form'
+          ? <FormAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />
+          : <ActionsAnswerBlock block={b} conversationId={conversationId!} messageId={messageId!} answers={answers} />) : undefined}
       renderRef={(kind, ref) => (chatOnly && !chatOnlyCardReadable(kind) ? <OnMainComputerLine what="card" /> : <ChatCard card={{ kind, ref }} />)} // (story 5228: a story's and a document's card are read here through rows the gateway carries; the other kinds keep the line)
       onOpenItem={panel ? (item) => {
         const r = item.ref;

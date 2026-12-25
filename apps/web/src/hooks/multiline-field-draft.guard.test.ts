@@ -53,6 +53,7 @@ const EXEMPT: Record<string, string> = {
   'app/onboarding/connect-step.tsx': '온보딩 단계 — 페이지 흐름, 창 밖',
   'components/agents/agent-api-key-manager.tsx': '읽기 전용 키 표시(readOnly) — 쓰는 칸 아님',
   'components/agents/agent-connection-settings-section.tsx': '에이전트 상세 페이지 섹션 — 창 밖',
+  'components/chat/blocks/form-answer-block.tsx': '채팅 카드 안 입력 칸(story 5242) — 닫히는 창 밖 · 메시지 카드 한 장의 한 번 보내는 칸이고, 친 글은 이 카드가 열려 있는 동안 메모리에만 둔다: 에이전트에게 보낼 값이라 토큰 · 비밀번호류가 들 수 있어 기기 저장소에 남기지 않는다(초안 훅은 친 글을 기기에 남김 · 연결된 창(둘째 컴퓨터 · 폰)도 같은 규칙 — doc-edit과 같다). 보낸 뒤 카드가 값을 읽기 전용으로 보여 준다',
   'components/chat/chat-input.tsx': '자체 보존(스레드 답글 localStorage) — 4370 인벤토리 19행 NO',
   'components/desktop/phone-session-management.tsx': '퇴근 인계 편집 칸: 친 글은 흐름 동안만 · 기기 저장 금지 — 4733 AC4 (초안 훅은 친 글을 기기 저장소에 남긴다. 저장소에 0인 시험은 phone-session-management.test)',
   'components/docs/doc-editor.tsx': '문서 편집기 — 페이지 본문, 창 밖',
