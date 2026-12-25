@@ -15,8 +15,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.dependencies.auth import AuthContext, get_current_user, get_current_user_or_gateway, get_verified_org_id_no_project_gate, get_verified_org_id_no_project_gate_or_gateway
-from app.services.gateway_scope import bound_project_of, gateway_of
+from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id_no_project_gate
 from app.dependencies.database import get_db
 from app.dependencies.ownership import assert_agent_owner, assert_agent_owner_mutable
 from app.models.project import Project
@@ -527,25 +526,16 @@ async def agent_verification_status(
     agent_id: uuid.UUID,
     transport: str = "stdio",
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user_or_gateway),
-    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate_or_gateway),
+    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_no_project_gate),
 ) -> dict:
     """OB-2 AC2: 레일 폴링/조회(BE↔FE 계약 락). SSE 우선·이 poll 은 fallback.
-
-    story 5228 (AC2): the ONE line of this group a GATEWAY session (a second computer) may read — whether an agent is connected and the steps of that. For a binding of one project the agent must hold a seat in
-    THAT project (any other agent is the 404 of no agent); a binding of the whole organization reads the organization's agents as the person does. The answer carries no key, no setting and no address.
 
     각 단계 ``{state, status: pending|active|done}``. ack/verified 는 acked_seq>=seq 권위 신호만
     (stdio) 또는 heartbeat freshness(http, E-MCP-OPT S3 — 4단계 축소 레일).
     ``transport`` 쿼리 — connect-step 이 보고 있는 탭과 정합(기본 stdio·회귀0).
     """
-    bound = bound_project_of(auth) if gateway_of(auth) is not None else None
-    if bound is not None:
-        member = (await session.execute(
-            select(TeamMember).where(TeamMember.id == agent_id, TeamMember.org_id == org_id, TeamMember.type == "agent", TeamMember.project_id == bound).limit(1)
-        )).scalar_one_or_none()
-    else:
-        member = await _fetch_org_agent(session, agent_id, org_id)
+    member = await _fetch_org_agent(session, agent_id, org_id)
     if member is None:
         raise HTTPException(status_code=404, detail="Agent not found")
 

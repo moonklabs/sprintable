@@ -1,12 +1,11 @@
 """story 5228 (AC2) — «which agents are there, and are they connected» for a gateway session, judged by the SERVER (real PG).
 
-A second computer's window shows the agents of the person's organization (a list, one agent, and whether it is connected). The server is the one that decides what such a window is told, so these are the lines this file judges:
+A second computer's window shows the agents of the person's organization (a list and one agent, each with whether it is connected). The server is the one that decides what such a window is told, so these are the lines this file judges:
   list     — the ACTIVE AGENTS of the binding and nothing else: whatever `type` is named (none · `human` · garbage) a person's row never comes out; a binding of one project lists the agents that hold a seat in THAT
              project, a binding of the whole organization the organization's agents (the one with no project among them); never another organization's, never a deleted or a switched-off one
   one      — an agent of the binding opens; a person, an agent without a seat in the bound project, another organization's agent, a deleted and a missing one are the same 404
   cells    — the ten cells of `GATEWAY_AGENT_FIELDS` and no other: no setting (`agent_config`), no webhook, no maker, no computer, no story, no mail of a person — while the person's OWN session still gets the full row (control)
-  status   — `verification-status` answers for the same agents under the same binding rule
-  the rest — every other line of the `team-members` and `agents` groups (writes · keys · settings · access matrix · connection bundle) still refuses a gateway session (S4a default)."""
+  the rest — every other line of the `team-members` and `agents` groups (writes · keys · settings · access matrix · connection bundle · the connection steps) still refuses a gateway session (S4a default)."""
 from __future__ import annotations
 
 import json
@@ -165,31 +164,7 @@ async def test_04_one_agent_opens_only_if_it_is_an_agent_of_the_binding_everythi
         await _close(sc["engine"], w)
 
 
-async def test_05_verification_status_answers_for_the_same_agents_under_the_same_rule_and_carries_no_key_no_setting_no_address():
-    sc = await _scene(); w = sc["w"]
-    try:
-        r = await _call(w, sc["tok"], "GET", f"/api/v2/agents/{sc['a1']}/verification-status")
-        assert r.status_code == 200, r.text[:300]
-        body = r.json()
-        assert set(body) == {"agent_id", "verification_seq", "verified", "rail", "first_call_at"} and body["agent_id"] == str(sc["a1"]) and isinstance(body["verified"], bool), body
-        assert isinstance(body["rail"], list) and body["rail"] and all(set(step) == {"state", "status"} for step in body["rail"]), body        # the steps of the connection: a state and a status each, nothing else
-        r2 = await _call(w, sc["tok"], "GET", f"/api/v2/agents/{sc['a2']}/verification-status?transport=http")
-        assert r2.status_code == 200 and r2.json()["verified"] is False and r2.json()["agent_id"] == str(sc["a2"]), r2.text[:300]
-        for secret in (SECRET_HOOK, SECRET_CONFIG, "agent_config", "webhook", "api_key"):
-            assert secret not in r.text and secret not in r2.text, secret
-        for no in (sc["my_seat"], sc["colleague_seat"], sc["x"], uuid.uuid4()):                  # a person · another organization's agent · nobody: the 404 of no agent
-            r3 = await _call(w, sc["tok"], "GET", f"/api/v2/agents/{no}/verification-status")
-            assert r3.status_code == 404, (no, r3.status_code, r3.text[:200])
-        pw = _token(sc["me"], await _binding(w, org_id=sc["org"], user_id=sc["me"], project_id=sc["p"]))
-        assert (await _call(w, pw, "GET", f"/api/v2/agents/{sc['a1']}/verification-status")).status_code == 200
-        for no in (sc["a2"], sc["a3"]):                                                           # a project binding: no seat in P · no project
-            r4 = await _call(w, pw, "GET", f"/api/v2/agents/{no}/verification-status")
-            assert r4.status_code == 404, (no, r4.status_code)
-    finally:
-        await _close(sc["engine"], w)
-
-
-async def test_06_every_other_line_of_the_agents_and_team_members_groups_still_refuses_a_gateway_session():
+async def test_05_every_other_line_of_the_agents_and_team_members_groups_still_refuses_a_gateway_session():
     sc = await _scene(); w = sc["w"]
     try:
         a = sc["a1"]
@@ -201,6 +176,7 @@ async def test_06_every_other_line_of_the_agents_and_team_members_groups_still_r
             ("POST", f"/api/v2/team-members/{a}/claim", {}),
             ("GET", "/api/v2/agents/access-matrix", None),
             ("GET", f"/api/v2/agents/{a}/connection-artifact", None),
+            ("GET", f"/api/v2/agents/{a}/verification-status", None),
             ("POST", f"/api/v2/agents/{a}/verify-connection", {}),
             ("POST", f"/api/v2/agents/{a}/recruit", {}),
             ("POST", "/api/v2/agents", {"name": "x"}),
@@ -215,10 +191,10 @@ async def test_06_every_other_line_of_the_agents_and_team_members_groups_still_r
         await _close(sc["engine"], w)
 
 
-async def test_07_another_organization_and_another_project_are_never_asked_for():
+async def test_06_another_organization_and_another_project_are_never_asked_for():
     sc = await _scene(bound_project=True); w = sc["w"]
     try:
-        for path in ("/api/v2/team-members", f"/api/v2/team-members/{sc['a1']}", f"/api/v2/agents/{sc['a1']}/verification-status"):
+        for path in ("/api/v2/team-members", f"/api/v2/team-members/{sc['a1']}"):
             r = await _call(w, sc["tok"], "GET", path, headers={"X-Org-Id": str(sc["other_org"])})
             assert (r.status_code, _word(r)) == (403, "scope_forbidden"), (path, r.status_code, r.text[:300])
             ok = await _call(w, sc["tok"], "GET", path, headers={"X-Org-Id": str(sc["org"])})

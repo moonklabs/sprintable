@@ -8,7 +8,7 @@
     "A write row carries only the body fields in `body.allowed` (and `body.scope_bound`, which must equal the binding scope value). Every other field of the model is in `body.rejected` with a reason; an unknown or duplicate key is refused.",
     "A field the server model has but this file does not classify makes the test fail (a new field needs a decision).",
     "Every route of `allowed_groups` that is not a row is named in `excluded_routes`; every other top-level group of the api tree is named in `excluded_groups`.",
-    "Gate routes, organization · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows. Agent routes are never rows EXCEPT three READ rows (story 5228 AC2, PO 12-25): `GET /api/team-members` · `GET /api/team-members/{id}` · `GET /api/agents/{id}/verification-status`. Reason: an agent is already a participant of the rooms a second computer shows, so its name, role, runtime and whether it is connected are told in ten cells (`agent_cells`, built cell by cell by the server) and never a setting, a key, a webhook, a maker, a computer or a person. Every other route of the `agents` and `team-members` groups is a named exclusion with its reason; an agent's keys and settings stay on the main computer (story 5236 decides if and how they are opened).",
+    "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows. ONE narrow exception (story 5228 AC2, PO 12-25): two READ rows of the `team-members` group — `GET /api/team-members` · `GET /api/team-members/{id}` — that the server answers, for a second computer, with AGENTS only (a person's row is never told) and in ten cells (`agent_cells`, built cell by cell by the server): a name, a role, a runtime and whether the agent is connected — never a setting, a key, a webhook, a maker, a computer or a person's mail. Every other route of the `team-members` group is a named exclusion with its reason, the whole `agents` group stays out, and an agent's keys and settings stay on the main computer (story 5236 decides if and how they are opened).",
     "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
     "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
@@ -62,8 +62,7 @@
     "event-stream",
     "me",
     "projects",
-    "team-members",
-    "agents"
+    "team-members"
   ],
   "excluded_groups": [
     "account",
@@ -77,6 +76,7 @@
     "agent-retire",
     "agent-run-profile",
     "agent-runs",
+    "agents",
     "analytics",
     "api-keys",
     "assets",
@@ -1333,7 +1333,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": "server (story 5228 AC2, `routers/team_members.py list_team_members`, gateway branch): the answer is the ACTIVE AGENTS of the binding and nothing else — whatever `type` is named (none · `human` · garbage) a person's row never comes out (the server forces `agent`, it does not refuse). A binding of one project lists the agents that hold a seat in THAT project; a binding of the whole organization lists the organization's agents (the agents with no project among them) as the person's own list does; another organization's agent never. Each entry is the ten cells of `agent_cells` and no other (built cell by cell on the server: no setting, no key, no webhook, no maker, no computer, no run profile, no story). A `project_id` other than the bound one is refused 403 `scope_forbidden`; an `X-Org-Id` other than the binding's is refused 403. Tested: test_5228_gateway_agents_read_realdb.py test_01 · test_02 · test_03 · test_06 · test_07.",
+      "resource_scope_check": "server (story 5228 AC2, `routers/team_members.py list_team_members`, gateway branch): the answer is the ACTIVE AGENTS of the binding and nothing else — whatever `type` is named (none · `human` · garbage) a person's row never comes out (the server forces `agent`, it does not refuse). A binding of one project lists the agents that hold a seat in THAT project; a binding of the whole organization lists the organization's agents (the agents with no project among them) as the person's own list does; another organization's agent never. Each entry is the ten cells of `agent_cells` and no other (built cell by cell on the server: no setting, no key, no webhook, no maker, no computer, no run profile, no story). A `project_id` other than the bound one is refused 403 `scope_forbidden`; an `X-Org-Id` other than the binding's is refused 403. Tested: test_5228_gateway_agents_read_realdb.py test_01 · test_02 · test_03 · test_05 · test_06.",
       "blank_cells": [],
       "active": true
     },
@@ -1357,31 +1357,6 @@
       },
       "idempotency": "n/a",
       "resource_scope_check": "server (story 5228 AC2, `routers/team_members.py get_team_member`, gateway branch): only an AGENT opens — a person's id, an agent that holds no seat in the bound project (binding of one project), another organization's agent, a deleted and a missing one are the same 404 of no one. A binding of the whole organization opens the organization's agents (one with no project too). The entry is the ten cells of `agent_cells` and no other. After the line ends the read is the same 401. Tested: test_5228_gateway_agents_read_realdb.py test_04 · test_03.",
-      "blank_cells": [],
-      "active": true
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/verification-status",
-      "backend_path": "/api/v2/agents/{agent_id}/verification-status",
-      "kind": "read",
-      "query": [
-        "transport"
-      ],
-      "query_bound": [],
-      "query_rejected": {},
-      "body": null,
-      "body_cap_bytes": 0,
-      "content_kind": "none",
-      "response_kind": {
-        "kind": "envelope",
-        "success_statuses": [
-          200
-        ],
-        "extra_top_level_keys": []
-      },
-      "idempotency": "n/a",
-      "resource_scope_check": "server (story 5228 AC2, `routers/agents.py agent_verification_status`, gateway branch): the agent named by the path must be an agent of the organization and, for a binding of one project, hold a seat in THAT project — else the 404 of no agent. The answer is `{agent_id, verification_seq, verified, rail, first_call_at}`: whether the agent is connected and the steps of that — no key, no setting, no address. `transport` only picks which rail (stdio · http). Tested: test_5228_gateway_agents_read_realdb.py test_05.",
       "blank_cells": [],
       "active": true
     }
@@ -1656,26 +1631,6 @@
     },
     {
       "method": "DELETE",
-      "path": "/api/agents/{id}/api-key",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/agents/{id}/api-key/{keyId}",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/agents/{id}/message-policy/allowlist/{memberId}",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "DELETE",
-      "path": "/api/agents/{id}/run-profile/allowed-hosts/{host}",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "DELETE",
       "path": "/api/team-members/{id}",
       "reason": "a change to a member (profile · avatar · presence · claim · removal): the second computer reads agents, it does not change members"
     },
@@ -1686,66 +1641,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/agents/access-matrix",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/desktop-sessions",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/api-key",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/api-keys",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/connection-artifact",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/desktop-changes/{commandId}",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/desktop-commands/{commandId}",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/desktop-session",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/desktop-usage",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/message-policy",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/message-policy/candidates",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "GET",
-      "path": "/api/agents/{id}/run-profile",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "GET",
       "path": "/api/team-members/{id}/api-key",
       "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
     },
@@ -1753,51 +1648,6 @@
       "method": "PATCH",
       "path": "/api/team-members/{id}",
       "reason": "a change to a member (profile · avatar · presence · claim · removal): the second computer reads agents, it does not change members"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents",
-      "reason": "creates, connects or changes an agent: the second computer reads agents, it does not change them (story 5236 for settings and keys)"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/api-key",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/api-keys",
-      "reason": "an agent's API key (or the bundle that carries it): a secret value that must not reach a second computer's window — story 5236 decides if and how a key is made from a connected computer"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/desktop-changes",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/desktop-commands",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/desktop-start",
-      "reason": "the state or a command of the computer an agent runs on: the main computer's own business (PO 12-25)"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/message-policy/allowlist",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/recruit",
-      "reason": "creates, connects or changes an agent: the second computer reads agents, it does not change them (story 5236 for settings and keys)"
-    },
-    {
-      "method": "POST",
-      "path": "/api/agents/{id}/verify-connection",
-      "reason": "creates, connects or changes an agent: the second computer reads agents, it does not change them (story 5236 for settings and keys)"
     },
     {
       "method": "POST",
@@ -1818,24 +1668,9 @@
       "method": "POST",
       "path": "/api/team-members/{id}/avatar/upload-url",
       "reason": "a change to a member (profile · avatar · presence · claim · removal): the second computer reads agents, it does not change members"
-    },
-    {
-      "method": "PUT",
-      "path": "/api/agents/run-profile",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "PUT",
-      "path": "/api/agents/{id}/message-policy",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
-    },
-    {
-      "method": "PUT",
-      "path": "/api/agents/{id}/run-profile",
-      "reason": "an agent's setting (run profile · allowed hosts · message policy · who may reach which project): a security setting, not read from a second computer (PO 12-25; story 5236 for writes)"
     }
   ],
-  "active_rows": 35,
+  "active_rows": 34,
   "agent_cells": [
     "id",
     "name",

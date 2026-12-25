@@ -263,9 +263,9 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
     # 9 conversation lines + the story reads of story 5153 ① piece 1 (6 distinct server routes: the list and the backlog share `GET /api/v2/stories`) + the 4 story writes of piece 2 + the doc reads of piece 3 (4 distinct server routes: one doc, its summary and its updated-at share `GET /api/v2/docs/{id}`) + the event stream of B4 (`GET /api/v2/events/stream`, the one stream route: it takes `get_current_user_streaming_or_gateway`)
     # … + `GET /api/v2/me` (story 5215: a row of its own now, and still a hop of the others)
     # … + the doc writes of story 5228 AC7 (2: `POST /api/v2/docs` · `PATCH /api/v2/docs/{id}`; the reads of the same path stay one route each)
-    # … + the three agent reads of story 5228 AC2 (3 distinct server routes: `GET /api/v2/team-members` · `GET /api/v2/team-members/{id}` · `GET /api/v2/agents/{id}/verification-status` · test_5228_gateway_agents_read_realdb.py)
+    # … + the two agent reads of story 5228 AC2 (2 distinct server routes: `GET /api/v2/team-members` · `GET /api/v2/team-members/{id}` · test_5228_gateway_agents_read_realdb.py)
     # … + `GET /api/v2/projects` (story 5228: the list of the projects a whole-organization pairing may read; one more distinct server route · the count is of distinct server routes, not of table rows · test_5228_gateway_projects_list_realdb.py)
-    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 + 1 + 2 + 3 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
+    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
     assert _asked_by_the_app(table) == {("POST", "/api/v2/conversations/{conversation_id}/attachments")}
 
 
