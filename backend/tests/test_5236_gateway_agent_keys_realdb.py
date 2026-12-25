@@ -262,7 +262,7 @@ async def test_09_ending_a_key_takes_the_phones_yes_to_that_very_key_and_leaves_
         assert (await w.sql("SELECT revoked_at FROM agent_api_keys WHERE id = :i", i=key.id)).scalar_one() == before, "the end time is not written over"
         other = await _make_key(sc, sc["a_p"])
         bad = await _call(w, tok, "DELETE", f"{_keys_url(sc['a_p'])}/{other.id}?request_handle=not-a-handle")
-        assert (bad.status_code, _word(bad)) == (403, gso.NOT_AUTHORIZED), "a handle of a wrong form opens nothing"
+        assert (bad.status_code, _word(bad)) == (403, gso.NOT_AUTHORIZED), "a handle of a wrong form opens nothing (the spend finds no request: the same word as a handle nobody asked for)"
         posted = await _ask(sc, sc["a_p"], _body(handle="XYZ"), tok)
         assert (posted.status_code, _word(posted)) == (403, gso.NOT_AUTHORIZED)
         assert sorted(await _live(sc, sc["a_p"])) == sorted([str(wrong.id), str(other.id)]), "nothing was made or ended by the refused tries"
@@ -320,7 +320,7 @@ async def test_12_the_system_publisher_is_no_agent_to_make_or_end_a_key_for_even
 
 
 def test_13_a_persons_call_never_reads_the_handle_and_a_wrong_form_there_is_no_new_refusal():
-    """codex round 1 (LOW): the form of `request_handle` is judged on the gateway branch only — the schema and the DELETE query take any text, so a person's call that happens to carry the word is as it was"""
+    """codex round 1 (LOW): the schema and the DELETE query take any text for `request_handle` (no pattern, no length) — a person's call that happens to carry the word is as it was; on the gateway branch a wrong form simply finds no request"""
     from app.main import app
     from app.schemas.api_key import CreateApiKeyRequest
 
