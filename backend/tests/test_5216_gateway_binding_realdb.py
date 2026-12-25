@@ -431,8 +431,9 @@ async def test_08b_a_role_change_that_races_another_leaves_the_generation_and_th
 def test_09_only_the_service_names_the_table():
     """`generation` is written by one statement (`_raise`) and the table by one module: another module that names `gateway_bindings` or `GatewayBinding` is a second writer of the line."""
     app_dir = Path(__file__).resolve().parents[1] / "app"
+    # (story 5236: the secret-operation request names the table in a foreign key (model) and READS it — `SELECT … FOR SHARE` in the approval, a plain `SELECT` for the issuer and the host — it never writes the line)
     # (the org-transfer registry names the table once, in its list of tables the bundle does not carry — a name, no statement)
-    allowed = {"models/__init__.py", "models/gateway_binding.py", "models/gateway_approval.py", "models/gateway_invitation.py", "services/gateway_approval.py", "services/gateway_binding.py", "services/gateway_door_ops.py", "services/gateway_session.py", "services/org_transfer/registry.py", "services/project_purge.py"}
+    allowed = {"models/__init__.py", "models/gateway_binding.py", "models/gateway_approval.py", "models/gateway_invitation.py", "services/gateway_approval.py", "models/gateway_secret_op.py", "services/gateway_secret_op.py", "services/gateway_binding.py", "services/gateway_door_ops.py", "services/gateway_session.py", "services/org_transfer/registry.py", "services/project_purge.py"}
     # (the invitation service imports the service's error class, `GatewayBindingError` — a name for a refusal, not the table: that word is taken out before looking)
     def names_table(text: str) -> bool:
         text = text.replace("GatewayBindingError", "")
