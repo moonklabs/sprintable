@@ -166,6 +166,7 @@ describe('the board view of the stories screen', () => {
     await act(async () => { void captured.onDragEnd!({ active: { id: S(1) }, over: { id: 'done' } }); });
     await act(async () => { void captured.onDragEnd!({ active: { id: S(2) }, over: { id: 'done' } }); });
     expect(asked.filter((a) => a.method === 'PATCH')).toHaveLength(1);
+    expect(inColumn('in-progress')).toContain('12둘째 스토리'); // (the card of the ignored drop is where it was; the screen's own `moving` check refuses the write too, so this guard only spares the flicker)
     await act(async () => { release(); }); await settle();
     // (and after it ended, the next drop is carried again)
     await drop(S(3), 'done');
