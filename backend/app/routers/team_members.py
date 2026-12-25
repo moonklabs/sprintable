@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 from collections.abc import Collection
@@ -27,6 +28,8 @@ from app.services.live_names import agent_joined_title
 from app.services.gateway_scope import bound_project_of, gateway_of, project_query_in_scope
 from app.services.member_resolver import UNNAMED_MEMBER_LABEL, assert_caller_is_member, is_caller_member
 from app.services.project_auth import has_project_access
+
+logger = logging.getLogger(__name__)
 
 
 class ClaimBody(BaseModel):
@@ -1014,6 +1017,16 @@ async def claim_story(
             "participation 미보장 — 이 org에 기본 participation role이 없어 "
             "게이트/verdict attribution이 안 잡힘(관리자 확인 필요)"
         )
+    # harness P1 — plan the SID branch always. Create the worktree only when HARNESS_REPO_ROOT
+    # is set (never this process's cwd: a production checkout must not grow a worktree per claim).
+    try:
+        from sprintable_mcp.worktree import materialize_worktree
+        result["worktree"] = materialize_worktree(
+            str(body.story_id), getattr(member, "runtime_type", None), allow_cwd=False,
+        )
+    except Exception:
+        logger.warning("claim worktree plan failed story=%s", body.story_id, exc_info=True)
+        result["worktree"] = {"materialized": "skipped", "reason": "error", "branch": None, "path": None}
     return result
 
 
