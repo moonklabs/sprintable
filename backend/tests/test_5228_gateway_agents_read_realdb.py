@@ -148,16 +148,14 @@ async def test_04_one_agent_opens_only_if_it_is_an_agent_of_the_binding_everythi
         for ok in (sc["a1"], sc["a2"], sc["a3"]):                   # a whole-organization binding: the organization's agents (A3 holds no project)
             r = await _call(w, sc["tok"], "GET", f"/api/v2/team-members/{ok}")
             assert r.status_code == 200 and set(r.json()) == _fields() and r.json()["id"] == str(ok), (ok, r.text[:300])
-        for no in (sc["my_seat"], sc["colleague_seat"], sc["x"], sc["a5"], uuid.uuid4()):     # a person · a person · another organization's agent · a deleted agent · nobody
+        for no in (sc["my_seat"], sc["colleague_seat"], sc["x"], sc["a4"], sc["a5"], uuid.uuid4()):     # a person · a person · another organization's agent · a switched-off agent (the list does not tell it either) · a deleted agent · nobody
             r = await _call(w, sc["tok"], "GET", f"/api/v2/team-members/{no}")
             assert r.status_code == 404, (no, r.status_code, r.text[:200])
-        off = await _call(w, sc["tok"], "GET", f"/api/v2/team-members/{sc['a4']}")
-        assert off.status_code == 200 and off.json()["is_active"] is False, off.text[:300]     # a switched-off agent still opens (a room of it can be read) — and says so
         pw = _token(sc["me"], await _binding(w, org_id=sc["org"], user_id=sc["me"], project_id=sc["p"]))
         for ok in (sc["a1"],):
             r = await _call(w, pw, "GET", f"/api/v2/team-members/{ok}")
             assert r.status_code == 200 and set(r.json()) == _fields(), r.text[:300]
-        for no in (sc["a2"], sc["a3"], sc["my_seat"], sc["colleague_seat"], sc["x"]):         # a project binding: no seat in P · no project at all · a person · another organization's
+        for no in (sc["a2"], sc["a3"], sc["a4"], sc["my_seat"], sc["colleague_seat"], sc["x"]):         # a project binding: no seat in P · no project at all · switched off · a person · another organization's
             r = await _call(w, pw, "GET", f"/api/v2/team-members/{no}")
             assert r.status_code == 404, (no, r.status_code, r.text[:200])
     finally:

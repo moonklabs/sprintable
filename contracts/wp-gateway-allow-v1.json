@@ -1356,7 +1356,7 @@
         "extra_top_level_keys": []
       },
       "idempotency": "n/a",
-      "resource_scope_check": "server (story 5228 AC2, `routers/team_members.py get_team_member`, gateway branch): only an AGENT opens — a person's id, an agent that holds no seat in the bound project (binding of one project), another organization's agent, a deleted and a missing one are the same 404 of no one. A binding of the whole organization opens the organization's agents (one with no project too). The entry is the ten cells of `agent_cells` and no other. After the line ends the read is the same 401. Tested: test_5228_gateway_agents_read_realdb.py test_04 · test_03.",
+      "resource_scope_check": "server (story 5228 AC2, `routers/team_members.py get_team_member`, gateway branch): only an AGENT opens — a person's id, an agent that holds no seat in the bound project (binding of one project), another organization's agent, a switched-off agent (the list tells the active ones only), a deleted and a missing one are the same 404 of no one. A binding of the whole organization opens the organization's agents (one with no project too). The entry is the ten cells of `agent_cells` and no other. After the line ends the read is the same 401. Tested: test_5228_gateway_agents_read_realdb.py test_04 · test_03.",
       "blank_cells": [],
       "active": true
     }
