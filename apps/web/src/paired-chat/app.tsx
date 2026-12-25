@@ -77,13 +77,17 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
   const kinds = { doc: screens.some((s) => s.id === 'docs'), story: screens.some((s) => s.id === 'stories') }; // (the search finds what this window has a screen to open)
   const searchable = kinds.doc || kinds.story;
   const openSearch = useCallback(() => setSearchOpen(true), []);
-  // ⌘K / Ctrl+K, as on the web
+  // ⌘K / Ctrl+K, as on the web — but not out of a field the person is typing in (the documents' editor takes Ctrl+K for a link), and not again while the box is open
   useEffect(() => {
-    if (!searchable) return undefined;
-    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen(true); } };
+    if (!searchable || searchOpen) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+      if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      e.preventDefault(); setSearchOpen(true);
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [searchable]);
+  }, [searchable, searchOpen]);
   const room = /^\/chats\/[^/]+/.test(pathname);
   const panels = screens.map((s) => (
     // (a wide window has no tab for a panel — its menu is links: the panel is then no «tabpanel» of nothing)

@@ -148,6 +148,44 @@ describe('the search of the connected window', () => {
     expect(q('paired-search')).not.toBeNull();
   });
 
+  it('⭐ ⌘K is not taken out of a field the person types in (the documents\' editor has Ctrl+K for a link), and is not taken again while the box is open', async () => {
+    found(); await open();
+    const field = document.createElement('input'); document.body.appendChild(field);
+    const fromField = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => { field.dispatchEvent(fromField); }); await settle();
+    expect(q('paired-search')).toBeNull(); expect(fromField.defaultPrevented).toBe(false);
+    const edit = document.createElement('div'); edit.setAttribute('contenteditable', 'true'); document.body.appendChild(edit);
+    const fromEditor = new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => { edit.dispatchEvent(fromEditor); }); await settle();
+    expect(q('paired-search')).toBeNull(); expect(fromEditor.defaultPrevented).toBe(false);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); }); await settle();
+    expect(q('paired-search')).not.toBeNull();
+    const again = new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => { document.dispatchEvent(again); }); await settle();
+    expect(again.defaultPrevented).toBe(false);
+  });
+
+  it('⭐ a whole-organization pairing whose project list fails says so (not «no projects») and asks again on the press', async () => {
+    me = { ...ME, project_id: null, project_name: null };
+    found();
+    const was = global.fetch; let fail = true;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => (String(input) === '/api/projects' && fail ? json({ error: { code: 'refused' } }, 502) : (was as typeof fetch)(input, init))));
+    await openWide();
+    expect(q('paired-search-projects-failed')).not.toBeNull(); expect(q('paired-search-no-projects')).toBeNull();
+    fail = false;
+    await act(async () => { (q('paired-search-projects-failed')!.querySelector('button') as HTMLElement).click(); }); await settle();
+    expect(q('paired-search-projects-failed')).toBeNull();
+    await type('계획');
+    expect(all('paired-search-doc')).toHaveLength(1);
+  });
+
+  it('a project id that is not a real id is never searched', async () => {
+    me = { ...ME, project_id: 'not-a-uuid' };
+    found(); await openWide(); asked = [];
+    await type('계획');
+    expect(searchReads()).toEqual([]);
+  });
+
   it('⭐ a pairing of the whole organization asks for the person\'s own projects, searches the one chosen, and a result of ANOTHER project opens the screen on that project', async () => {
     me = { ...ME, project_id: null, project_name: null };
     found(); await openWide();

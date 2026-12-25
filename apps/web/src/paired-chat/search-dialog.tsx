@@ -38,7 +38,7 @@ export interface PairedSearchProps {
 export function PairedSearch({ open, onOpenChange, projectId, projectName, kinds, onPick }: PairedSearchProps) {
   const t = useTranslations('chats');
   const [typed, setTyped] = useState('');
-  const [projects, setProjects] = useState<ProjectEntry[] | null>(projectId ? [{ id: projectId, name: projectName ?? '' }] : null);
+  const [projects, setProjects] = useState<ProjectEntry[] | 'failed' | null>(projectId ? [{ id: projectId, name: projectName ?? '' }] : null);
   const [chosen, setChosen] = useState<string | null>(projectId);
   const [found, setFound] = useState<Found>({ state: 'idle' });
   const [again, setAgain] = useState(0);
@@ -57,7 +57,7 @@ export function PairedSearch({ open, onOpenChange, projectId, projectName, kinds
         const value = list.filter((p) => UUID.test(p.id));
         if (!alive) return;
         setProjects(value); setChosen((c) => c ?? value[0]?.id ?? null);
-      } catch { if (alive) setProjects([]); }
+      } catch { if (alive) setProjects('failed'); } // (a failed read is not «no projects»: it offers to ask again)
     })();
     return () => { alive = false; };
   }, [open, projectId, projects]);
@@ -65,7 +65,7 @@ export function PairedSearch({ open, onOpenChange, projectId, projectName, kinds
   const q = typed.trim();
   useEffect(() => {
     const mine = ++seq.current;
-    if (!open || !q || !chosen) { setFound({ state: 'idle' }); return undefined; }
+    if (!open || !q || !chosen || !UUID.test(chosen)) { setFound({ state: 'idle' }); return undefined; } // (the project that is asked about is a real id)
     setFound({ state: 'loading' });
     const timer = setTimeout(async () => {
       const ask = async <T,>(path: string): Promise<T[]> => {
@@ -100,14 +100,15 @@ export function PairedSearch({ open, onOpenChange, projectId, projectName, kinds
     <Dialog open={open} onOpenChange={close}>
       <DialogContent aria-label={t('chatOnlySearchTitle')} className="max-w-lg" data-testid="paired-search">
         <DialogHeader><DialogTitle>{t('chatOnlySearchTitle')}</DialogTitle></DialogHeader>
-        {projects && projects.length > 1 ? (
+        {Array.isArray(projects) && projects.length > 1 ? (
           <NativeSelect aria-label={t('chatOnlyDocsProject')} value={chosen ?? ''} onChange={(e) => setChosen(e.target.value)} data-testid="paired-search-project">
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </NativeSelect>
         ) : null}
         <Input type="search" autoFocus aria-label={t('chatOnlySearchTitle')} placeholder={t('chatOnlySearchPlaceholder')} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="paired-search-input" />
         <div className="focus-inset flex max-h-[60dvh] min-h-0 flex-col gap-2 overflow-y-auto" aria-live="polite" data-testid="paired-search-results">
-          {projects !== null && projects.length === 0 ? <div data-testid="paired-search-no-projects"><EmptyState size="inline" title={t('chatOnlyDocsNoProjects')} /></div> : null}
+          {projects === 'failed' ? <ErrorState title={t('chatOnlyDocsProjectsFailed')} onRetry={() => setProjects(null)} data-testid="paired-search-projects-failed" /> : null}
+          {Array.isArray(projects) && projects.length === 0 ? <div data-testid="paired-search-no-projects"><EmptyState size="inline" title={t('chatOnlyDocsNoProjects')} /></div> : null}
           {found.state === 'failed' ? <ErrorState title={t('chatOnlySearchFailed')} onRetry={() => setAgain((n) => n + 1)} data-testid="paired-search-failed" /> : null}
           {none ? <div data-testid="paired-search-none"><EmptyState size="inline" title={t('chatOnlySearchNone')} /></div> : null}
           {found.state === 'ready' && found.docs.length > 0 ? (
