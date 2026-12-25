@@ -7,7 +7,7 @@
 
 Additive only: no backfill, no row rewritten. Why a running old revision lives with it: it never names `pair_attach` (it writes only the words it knew, and every one of them still passes the new CHECK — the old ones PLUS one). One thing an old
 revision can do while both run side by side: its device stream reads every queued command of the computer, so a `pair_attach` row made by a new pod can reach a connected computer through an old pod. A computer that does not know the word refuses it as
-`schema_rejected` (an unknown kind is never run), the row ends `rejected`, and the phone shows its own «could not» line — nothing is opened, kept or paid for, and the next ask goes through once the roll-out is complete. The ask is made by a person's own
+`not_allowed` (an unknown kind is never run), the row ends `rejected`, and the phone shows its own «could not» line — nothing is opened, kept or paid for, and the next ask goes through once the roll-out is complete. The ask is made by a person's own
 tap, never by a background job. Downgrade deletes the `pair_attach` rows (and the ask rows that hang from them), puts the old CHECK back.
 
 Revision ID: 0529
