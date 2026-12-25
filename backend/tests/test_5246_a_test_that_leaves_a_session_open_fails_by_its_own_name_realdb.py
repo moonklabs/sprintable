@@ -31,15 +31,22 @@ def _mark_what_is_already_open_as_named():
     c._IDLE_TX_NAMED.update((r[0], r[3]) for r in _idle_rows())
 
 
+def _the_session_fixture():
+    fixture = c._idle_in_transaction_sessions_already_open_at_the_start_are_not_this_runs
+    return fixture._get_wrapped_function() if hasattr(fixture, "_get_wrapped_function") else fixture.__wrapped__
+
+
 @pytest.fixture(autouse=True)
 def _fresh_record():
-    seen, named = list(c._IDLE_TX_SEEN), set(c._IDLE_TX_NAMED)
+    seen, named, baseline = list(c._IDLE_TX_SEEN), set(c._IDLE_TX_NAMED), dict(c._IDLE_TX_BASELINE)
     c._IDLE_TX_SEEN.clear()
     _mark_what_is_already_open_as_named()
     yield
     c._IDLE_TX_SEEN[:] = seen
     c._IDLE_TX_NAMED.clear()
     c._IDLE_TX_NAMED.update(named)
+    c._IDLE_TX_BASELINE.clear()
+    c._IDLE_TX_BASELINE.update(baseline)
 
 
 async def _in_executor(fn, *args):
@@ -213,15 +220,35 @@ def test_the_real_autouse_guard_fails_the_test_that_left_a_session_open_and_not_
         conn.close()
 
 
-def test_a_session_that_was_open_before_the_run_began_is_not_blamed_on_a_test():
+def test_a_session_that_was_open_before_the_run_began_is_not_blamed_on_a_test_nor_ended_even_in_a_new_transaction():
+    """the REAL session-start fixture runs with an old session in the database: that session is neither blamed nor ended — also when it starts a NEW transaction later (a transaction start is not its identity)"""
     old = _hold_a_session("SELECT 'story5246_older_than_the_run'")
     try:
-        c._IDLE_TX_NAMED.update((r[0], r[3]) for r in _idle_rows())  # what the session-start fixture does for every session already open
+        c._IDLE_TX_NAMED.clear()  # nothing is «named» by hand: the identity record of the session fixture alone must protect it
+        starter = _the_session_fixture()()
+        next(starter)
+        assert c._IDLE_TX_BASELINE["ok"] and c._IDLE_TX_BASELINE["sessions"]
+        old.rollback()
+        old.cursor().execute("SELECT 'story5246_older_new_transaction'")  # same connection, a new transaction: a different (pid, xact_start)
         gen = _run_the_autouse_guard("tests/test_innocent.py::test_innocent")
         with pytest.raises(StopIteration):
             next(gen)
+        old.cursor().execute("SELECT 1")  # still alive: not ended
     finally:
         old.close()
+
+
+def test_without_the_run_start_look_the_guard_only_names_and_fails_nothing():
+    conn = _hold_a_session("SELECT 'story5246_no_baseline'")
+    try:
+        c._IDLE_TX_BASELINE["ok"] = False
+        gen = _run_the_autouse_guard("tests/test_unsure.py::test_unsure")
+        with pytest.raises(StopIteration):
+            next(gen)
+        assert any("tests/test_unsure.py::test_unsure" in line for line in c._IDLE_TX_SEEN)
+        conn.cursor().execute("SELECT 1")  # not ended
+    finally:
+        conn.close()
 
 
 def test_a_test_that_holds_a_transaction_on_purpose_is_still_left_out_by_name():

@@ -859,6 +859,7 @@ _IDLE_TX_NAMED_HOLDERS = (
     "tests/test_4791_sse_lease_postgres_realdb.py",  # an acquire that waits on the advisory lock on purpose
 )
 _IDLE_TX_SEEN: list[str] = []
+_IDLE_TX_BASELINE: dict = {"sessions": set(), "ok": False}  # story 5246: {(pid, backend_start)} of every session the database had when the run began; ok = the look succeeded
 _IDLE_TX_LAST_PIDS: list[int] = []  # the sessions the LAST `note_idle_in_transaction_after_test` named (story 5246: the guard ends them and fails the test)
 _IDLE_TX_NAMED: set = set()  # (pid, transaction start) of every holder already named: a session that stays open is named ONCE, by the first test after which it was seen
 _IDLE_TX_PROBE: dict = {"engine": None, "url": None}
@@ -892,6 +893,15 @@ def _idle_tx_rows(engine) -> list[tuple]:
         )).all()
 
 
+def _session_identities(engine, pids: "list[int] | None" = None) -> set:
+    """{(pid, backend_start)} — a connection's identity for the whole of its life (a pid alone can be reused, a transaction start changes with every transaction)"""
+    with engine.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT pid, backend_start::text FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'"
+        )).all()
+    return {(r[0], r[1]) for r in rows if pids is None or r[0] in pids}
+
+
 def _leftover_background_task_names() -> list[str]:
     try:
         from app.services import pg_pubsub
@@ -917,6 +927,13 @@ def note_idle_in_transaction_after_test(url: str, nodeid: str, second_look_s: fl
         return None
     if not rows:
         return None
+    try:  # a session the database already had when the run began is not a test's (story 5246) — looked at by identity (pid + connection start)
+        older = {pid for pid, started in _session_identities(engine, [r[0] for r in rows]) if (pid, started) in _IDLE_TX_BASELINE["sessions"]}
+    except Exception:  # noqa: BLE001
+        older = set()
+    rows = [r for r in rows if r[0] not in older]
+    if not rows:
+        return None
     _IDLE_TX_NAMED.update((r[0], r[3]) for r in rows)
     _IDLE_TX_LAST_PIDS[:] = [r[0] for r in rows]
     holders = "; ".join(f"pid={pid} app={app!r} state={state} idle_for={idle_for} query={query[:120]!r}" for pid, app, state, _started, idle_for, query in rows)
@@ -930,12 +947,15 @@ _IDLE_TX_FAIL_SECOND_LOOK_S = 1.0  # the failing guard looks twice a second apar
 
 @pytest.fixture(scope="session", autouse=True)
 def _idle_in_transaction_sessions_already_open_at_the_start_are_not_this_runs():
-    """story 5246 — the guard below fails the test that LEFT a session. What was already open when the run began (an earlier run's leftover on a shared database, another process) is
-    not this run's to blame or to end: it counts as named from the start."""
+    """story 5246 — the guard below fails the test that LEFT a session. Every session the database already has when the run begins (an earlier run's leftover on a shared database, another
+    process) is not this run's to blame or to end — recorded by identity (pid + connection start). If the look cannot be taken the guard goes back to naming only (it fails nothing and ends nothing)."""
     url = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
+    _IDLE_TX_BASELINE["sessions"] = set()
+    _IDLE_TX_BASELINE["ok"] = False
     if url:
         try:
-            _IDLE_TX_NAMED.update((r[0], r[3]) for r in _idle_tx_rows(_idle_tx_probe_engine(url)))
+            _IDLE_TX_BASELINE["sessions"] = _session_identities(_idle_tx_probe_engine(url))
+            _IDLE_TX_BASELINE["ok"] = True
         except Exception:  # noqa: BLE001 — a probe that cannot look says nothing
             pass
     yield
@@ -949,7 +969,7 @@ def _name_an_idle_in_transaction_session_left_by_a_non_destructive_test(request)
     url = os.getenv("PARITY_TEST_DATABASE_URL") or os.getenv("ALEMBIC_DATABASE_URL")
     if url:
         line = note_idle_in_transaction_after_test(url, request.node.nodeid, second_look_s=_IDLE_TX_FAIL_SECOND_LOOK_S)
-        if line is not None:
+        if line is not None and _IDLE_TX_BASELINE["ok"]:  # without the run-start look the guard only names (above), it does not fail or end anything
             fail_on_idle_in_transaction(url, request.node.nodeid, line)
 
 
