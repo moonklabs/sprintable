@@ -118,7 +118,7 @@ async def _spend(sc, handle, *, op=gso.OP_ISSUE, agent=None, scope=SCOPE, expire
     """one spend in its own transaction → None when it went through, else the word"""
     async with sc["w"].Session() as s:
         try:
-            await gso.spend_approval(s, auth or sc["auth"], request_handle=handle, op=op, agent_id=agent or sc["a_p"], tool_scope=scope if op == gso.OP_ISSUE else None, expires_at=expires if op == gso.OP_ISSUE else None, key_id=key_id)
+            await gso.spend_approval(s, auth or sc["auth"], org_id=sc["org"], request_handle=handle, op=op, agent_id=agent or sc["a_p"], tool_scope=scope if op == gso.OP_ISSUE else None, expires_at=expires if op == gso.OP_ISSUE else None, key_id=key_id)
         except gso.SecretOpError as e:
             await s.rollback()
             return e.word
@@ -398,6 +398,65 @@ async def test_09a_an_approval_is_good_for_60_seconds_and_only_while_its_phone_i
             await ga.set_approver_pins(s, host_id=row.host_id, pins=[pin_row("phone-1", PHONE_A)])
             await s.commit()
         assert await _spend(sc, req.request_handle, expires=exp) is None, "back on the list: valid again (the approvals of the invitation work the same)"
+    finally:
+        await _close(sc["engine"], w)
+
+
+async def test_09c_an_agent_that_left_the_scope_or_was_switched_off_after_the_yes_gets_no_key():
+    """C0 again at the spend (codex round 1, HIGH): the yes was for an agent inside the binding when asked — the agent is read once more where the approval is spent."""
+    for how in ("off", "other_project_binding"):
+        sc = await _scene(bound=True); w = sc["w"]
+        try:
+            req, row, exp = await _ready(sc)
+            if how == "off":
+                await w.sql("UPDATE members SET is_active = false WHERE id = :a", a=sc["a_p"])
+                bad = None
+            else:
+                bad = sc["a_q"]                                  # (an agent of ANOTHER project: the same approval for it is not this request's anyway — the hash says so; the scope question is asked first)
+            async with w.Session() as s:
+                try:
+                    await gso.spend_approval(s, sc["auth"], org_id=sc["org"], request_handle=req.request_handle, op=gso.OP_ISSUE, agent_id=bad or sc["a_p"], tool_scope=SCOPE, expires_at=exp)
+                    got = None
+                except HTTPException as e:
+                    got = e.status_code
+                except gso.SecretOpError as e:
+                    got = e.word
+                await s.rollback()
+            assert got == 404, (how, got)
+            assert (await _row(sc, req.request_handle)).consumed_at is None, "a refused spend leaves the yes unspent"
+            if how == "off":
+                await w.sql("UPDATE members SET is_active = true WHERE id = :a", a=sc["a_p"])
+                assert await _spend(sc, req.request_handle, expires=exp) is None, "back inside: the same yes still works (it was never spent)"
+        finally:
+            await _close(sc["engine"], w)
+
+
+async def test_06a_a_request_that_turns_60_seconds_old_between_the_read_and_the_write_gets_no_yes():
+    """codex round 1, MEDIUM: the age and the open state are on the UPDATE that writes the yes, and exactly one row must change."""
+    sc = await _scene(); w = sc["w"]
+    try:
+        req = await _request(sc, expires=_in())
+        row = await _row(sc, req.request_handle)
+        v = _values(sc, row)
+        ev = await evidence(w, "authorize_secret_op", row.host_id, v, PHONE_A)
+        async with w.Session() as s:
+            real = s.execute
+
+            async def late(stmt, *a, **k):
+                out = await real(stmt, *a, **k)
+                if "AND created_at >= clock_timestamp()" in str(stmt) and str(stmt).lstrip().startswith("SELECT 1 FROM gateway_secret_op_requests"):
+                    await real(text("UPDATE gateway_secret_op_requests SET created_at = created_at - interval '61 seconds' WHERE id = :i"), {"i": row.id})     # (the clock ran on after the read said «open»)
+                return out
+
+            s.execute = late
+            word = None
+            try:
+                await gso.authorize(s, host_id=row.host_id, values=v, evidence=ev)
+            except ga.ApprovalError as e:
+                word = e.word
+            await s.commit()
+        assert word == "secret_request_not_open", word
+        assert (await _row(sc, req.request_handle)).approved_at is None, "no yes was written for an expired request"
     finally:
         await _close(sc["engine"], w)
 

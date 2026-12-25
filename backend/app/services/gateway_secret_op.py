@@ -204,10 +204,16 @@ async def authorize(db: AsyncSession, *, host_id: str, values: Mapping[str, str]
     }
     if any(values[k] != v for k, v in mine.items()):
         raise ApprovalError("tuple_mismatch")
-    await db.execute(
-        text("UPDATE gateway_secret_op_requests SET approved_at = clock_timestamp(), approver_key_id = :k, approval_nonce = :n, approval_signature = :s WHERE id = :i"),
-        {"k": signed.key_id, "n": signed.nonce, "s": signed.signature, "i": row.id},
-    )
+    # (the age and the open state sit on THIS statement too: a transaction that waited past 60 s between the read above and here must not write a yes for an expired request — and it must change exactly ONE row)
+    wrote = (await db.execute(
+        text(
+            "UPDATE gateway_secret_op_requests SET approved_at = clock_timestamp(), approver_key_id = :k, approval_nonce = :n, approval_signature = :s "
+            "WHERE id = :i AND approved_at IS NULL AND consumed_at IS NULL AND cancelled_at IS NULL AND created_at >= clock_timestamp() - make_interval(secs => :t) RETURNING id"
+        ),
+        {"k": signed.key_id, "n": signed.nonce, "s": signed.signature, "i": row.id, "t": REQUEST_OPEN_S},
+    )).first()
+    if wrote is None:
+        raise ApprovalError("secret_request_not_open")
     return True
 
 
@@ -237,11 +243,15 @@ async def open_requests(db: AsyncSession, *, host_id: str) -> list[dict]:
 
 # ── the spend (the route's own transaction) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def spend_approval(
-    db: AsyncSession, auth, *, request_handle: str, op: str, agent_id: uuid.UUID, tool_scope: list[str] | None = None, expires_at: datetime | None = None, key_id: uuid.UUID | None = None,
+    db: AsyncSession, auth, *, org_id: uuid.UUID, request_handle: str, op: str, agent_id: uuid.UUID, tool_scope: list[str] | None = None, expires_at: datetime | None = None, key_id: uuid.UUID | None = None,
 ) -> None:
     """ONE statement: the request named by `request_handle` is this binding at its CURRENT generation, this operation, this agent, this very argument hash, approved less than 60 s ago by a phone that is still on the host's
     list, not spent, not ended — and the binding is still `confirmed` at that generation. Then it is spent. Otherwise `secret_op_not_authorized` (403) and nothing changed. The caller runs this FIRST in the
-    transaction that also revokes the old keys, makes the new one, writes the audit line and commits (the commit guard of a gateway write reads the binding once more); a rollback gives the approval back."""
+    transaction that also revokes the old keys, makes the new one, writes the audit line and commits (the commit guard of a gateway write reads the binding once more); a rollback gives the approval back.
+    C0 again, AT THE SPEND: the phone said yes to an agent that was inside the binding's scope when asked; the agent is read once more here (the member row is held `FOR SHARE` until the commit, so it cannot be
+    deactivated in between) and an agent that has since left the scope or been switched off is «no such agent» (404) with the approval left unspent."""
+    await db.execute(text("SELECT 1 FROM members WHERE id = :a FOR SHARE"), {"a": agent_id})
+    await agent_in_scope(db, auth, agent_id, org_id)
     try:
         digest = args_hash(op=op, binding_id=auth.binding_id, generation=auth.generation, agent_id=agent_id, tool_scope=tool_scope, expires_at=expires_at, key_id=key_id)
     except ValueError:
