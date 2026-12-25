@@ -192,7 +192,7 @@ export function ShowcasePartsA() {
             <Radio value="off" label="끔" disabled />
           </RadioGroup>
         </Row>
-        <Row label="Slider">
+        <Row label="슬라이더">
           <div className="flex w-64 min-w-0 flex-col gap-2">
             <SliderDemo />
             <Slider value={6} min={0} max={10} step={2} aria-label="정도(끔)" disabled onChange={noop} />

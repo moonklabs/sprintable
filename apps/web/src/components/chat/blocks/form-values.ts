@@ -68,6 +68,14 @@ export function pickerBounds(f: Extract<FormField, { kind: 'date' }>, timeZone: 
   return { min: day(f.min), max: day(f.max) };
 }
 
+/** an ISO moment with its offset as whole MICROseconds since the epoch — the server keeps a stored bound to the microsecond, `Date.parse` only to the millisecond; NaN for anything that is not such a moment */
+export function micros(iso: string): number {
+  const m = /^(.*?)(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(iso);
+  if (!m) return Number.NaN;
+  const whole = Date.parse(`${m[1]}${m[3]}`);
+  return whole * 1000 + (m[2] ? Number(m[2].padEnd(6, '0')) : 0);
+}
+
 export function problemsOf(fields: FormField[], draft: Draft, timeZone: string): Record<string, Problem> {
   const out: Record<string, Problem> = {};
   for (const f of fields) {
@@ -85,8 +93,7 @@ export function problemsOf(fields: FormField[], draft: Draft, timeZone: string):
       } else {
         const iso = day ? localMomentIso(day, time, timeZone) : null;
         if (!iso) out[f.id] = 'time'; // (a day without its time, or a time without its day)
-        // (the server reads a stored bound to the microsecond and JavaScript to the millisecond: this check never says «fine» to what the server refuses by more than that — and the server stays the judge)
-        else if ((f.min && Date.parse(iso) < Date.parse(f.min)) || (f.max && Date.parse(iso) > Date.parse(f.max))) out[f.id] = 'range';
+        else if ((f.min && micros(iso) < micros(f.min)) || (f.max && micros(iso) > micros(f.max))) out[f.id] = 'range';
       }
     } else if (f.kind === 'check') {
       if (f.required && v !== true) out[f.id] = 'required';

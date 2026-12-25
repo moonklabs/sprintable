@@ -1,7 +1,7 @@
 // story 5242 — the values of a `form` card: what is still missing · what goes to the server · a moment always carries its offset (read in THIS computer's time zone).
 import { describe, expect, it } from 'vitest';
 import type { FormField } from './block-types';
-import { displayOf, initialDraft, localMomentIso, localToday, pickerBounds, problemsOf, timeKey, valuesOf } from './form-values';
+import { displayOf, initialDraft, localMomentIso, localToday, micros, pickerBounds, problemsOf, timeKey, valuesOf } from './form-values';
 
 const SEOUL = 'Asia/Seoul';
 
@@ -49,6 +49,22 @@ describe('a day or a moment outside the stored min / max is said before the send
     expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '10:00' }, SEOUL)).toEqual({ d: 'range' });
     expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '12:00' }, SEOUL)).toEqual({});
     expect(problemsOf([dated('datetime', undefined, '2026-01-10T03:00:00Z')], { d: '2026-01-10', [timeKey('d')]: '12:01' }, SEOUL)).toEqual({ d: 'range' });
+  });
+});
+
+describe('a stored bound is read to the MICROsecond, as the server reads it', () => {
+  it('⭐ micros keeps what Date.parse drops, and orders moments of different offsets', () => {
+    expect(micros('2026-01-10T00:00:00.000001Z') - micros('2026-01-10T00:00:00Z')).toBe(1);
+    expect(micros('2026-01-10T09:00:00+09:00')).toBe(micros('2026-01-10T00:00:00Z'));
+    expect(micros('2026-01-10T00:00:00.5Z') - micros('2026-01-10T00:00:00Z')).toBe(500000);
+    expect(Number.isNaN(micros('2026-01-10T00:00:00'))).toBe(true);
+  });
+  it('⭐ a pick of 00:00 UTC is BEFORE a min of 00:00:00.000001Z (the server says 422 — the card says it first)', () => {
+    const f = { id: 'd', kind: 'date', label: 'd', mode: 'datetime', min: '2026-01-10T00:00:00.000001Z' } as FormField;
+    expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '00:00' }, 'UTC')).toEqual({ d: 'range' });
+    expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '00:01' }, 'UTC')).toEqual({});
+    const g = { ...f, min: undefined, max: '2026-01-10T00:00:00.999999Z' } as FormField;
+    expect(problemsOf([g], { d: '2026-01-10', [timeKey('d')]: '00:00' }, 'UTC')).toEqual({});
   });
 });
 
