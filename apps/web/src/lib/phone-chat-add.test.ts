@@ -16,7 +16,7 @@ function json(status: number, body: unknown): Response { return new Response(JSO
 
 interface World {
   calls: Array<{ type: string; args: Record<string, unknown> }>;
-  requests: Array<{ method: string; url: string; body?: string }>;
+  requests: Array<{ method: string; url: string; body?: string; signal?: AbortSignal | null }>;
   deps: ChatAddDeps;
   clock: { t: number };
 }
@@ -32,7 +32,7 @@ function world(o: { ask?: PhoneAnswer | (() => Promise<PhoneAnswer>); answer?: P
     },
     fetch: async (url, init) => {
       const method = init?.method ?? 'GET';
-      requests.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined });
+      requests.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined, signal: init?.signal });
       if (method === 'POST') return o.post ?? json(201, { command_id: SERVER_ID, expires_at: 'x' });
       if (method === 'DELETE') return json(200, { deleted: true });
       const next = (o.gets ?? [])[getN++];
@@ -71,6 +71,39 @@ describe('chat add — the page carries the ask and the answer (story 5227 · go
     const refused = world({ ask: { id: 'x', ok: false, why: 'cancelled' } });
     expect(await runChatAdd(SETUP, refused.deps, new AbortController().signal)).toEqual({ kind: 'cancelled' });
     expect(refused.requests).toHaveLength(0); // the fingerprint was refused: nothing went to the server, nothing was looked for
+  });
+
+  it('the POST and every look carry the screen\'s signal (an abort ends a request in flight); the DELETE does not (it runs after the abort)', async () => {
+    const ctl = new AbortController();
+    const w = world({ gets: [json(200, { state: 'delivered', code: null, envelope: null }), json(200, { state: 'done', code: null, envelope: ANSWER })] });
+    await runChatAdd(SETUP, w.deps, ctl.signal);
+    for (const r of w.requests) expect(r.signal).toBe(ctl.signal);
+    const left = new AbortController();
+    const w2 = world({ onWait: () => left.abort() });
+    await runChatAdd(SETUP, w2.deps, left.signal);
+    const del = w2.requests.find((r) => r.method === 'DELETE');
+    expect(del).toBeDefined(); expect(del?.signal ?? null).toBeNull();
+  });
+
+  it('a wait that crosses the 120 seconds is NOT followed by a look (the end is checked after the wait too)', async () => {
+    const w = world({ waitMs: 3000 });
+    w.deps.wait = async (ms) => { w.clock.t += ms + 5000; }; // (one slow wait jumps past the end)
+    expect(await runChatAdd(SETUP, w.deps, new AbortController().signal)).toEqual({ kind: 'timed_out' });
+    expect(gets(w)).toHaveLength(0);
+    expect(w.requests.some((r) => r.method === 'DELETE')).toBe(true);
+  });
+
+  it('the screen leaving while a look is out does not hand a read answer to the shell (it says cancelled and drops the key)', async () => {
+    const ctl = new AbortController();
+    const w = world({});
+    const base = w.deps.fetch!;
+    w.deps.fetch = async (url, init) => {
+      if ((init?.method ?? 'GET') === 'GET') { w.requests.push({ method: 'GET', url, signal: init?.signal }); ctl.abort(); return json(200, { state: 'done', code: null, envelope: ANSWER }); }
+      return base(url, init);
+    };
+    expect(await runChatAdd(SETUP, w.deps, ctl.signal)).toEqual({ kind: 'cancelled' });
+    expect(types(w)).toEqual(['chat_add.ask', 'chat_add.end']);
+    expect(w.requests.some((r) => r.method === 'DELETE')).toBe(false); // (reading already deleted the row)
   });
 
   it('the screen leaving while the fingerprint window is open posts nothing, looks for nothing and tells the shell to drop its key', async () => {

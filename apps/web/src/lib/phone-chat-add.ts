@@ -101,7 +101,7 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
 
     let serverId: string;
     try {
-      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }) });
+      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }), signal });
       if (!res.ok) {
         if (res.status === 401) return { kind: 'signed_out' };
         if (res.status === 429) return { kind: 'busy' };
@@ -115,7 +115,8 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
       const made = (await res.json()) as { command_id?: unknown };
       if (typeof made.command_id !== 'string' || made.command_id === '') return { kind: 'failed' };
       serverId = made.command_id;
-    } catch { return { kind: 'failed' }; }
+    } catch { return { kind: signal.aborted ? 'cancelled' : 'failed' }; } // (an abort in flight ends the post: the row, if the server made one, ends by its own 120 s)
+    if (signal.aborted) return { kind: 'cancelled' };
 
     try { deps.onPhase?.('waiting'); } catch { /* the screen's own failure */ }
     const url = `/api/desktop/computers/${setupId}/chat-add/${serverId}`;
@@ -124,15 +125,16 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
       const deadline = now() + waitMs; const realDeadline = Date.now() + waitMs; // (the page's clock and the real one: either ends the wait)
       while (now() < deadline && Date.now() < realDeadline) {
         await wait(pollMs, signal);
-        if (signal.aborted) break; // (no look after the end)
+        if (signal.aborted || now() >= deadline || Date.now() >= realDeadline) break; // (no look after the end: not after an abort, not after the 120 s)
         let r: { state?: unknown; code?: unknown; envelope?: unknown };
         try {
-          const got = await send(url);
+          const got = await send(url, { signal });
           if (got.status === 404) { read = true; return { kind: 'timed_out' }; } // (the row ended: nothing more will come)
           if (got.status === 401) return { kind: 'signed_out' };
           if (!got.ok) continue; // a look that failed (a «too fast» 429 · a 5xx) is not an end
           r = (await got.json()) as typeof r;
         } catch { continue; }
+        if (isObj(r.envelope) && signal.aborted) { read = true; return { kind: 'cancelled' }; } // (the screen went while the look was out: the answer is not handed to the shell)
         if (isObj(r.envelope)) {
           read = true; handedOver = true;
           const done = await callBoxed(call, 'chat_add.answer', { setup_id: setupId, command_id: pressKey, envelope: r.envelope }, CHAT_ADD_CALL_MS);

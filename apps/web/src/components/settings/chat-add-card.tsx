@@ -91,9 +91,9 @@ export function ChatAddCard() {
             <li key={row.setupId} className="space-y-1" data-testid="chat-add-row" data-state={line.kind === 'done' ? line.outcome : line.kind}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 break-words text-ds-body text-ds-ink" data-testid="chat-add-name">{row.name}</span>
-                {working ? (
+                {line.kind === 'waiting' ? (
                   <Button type="button" variant="secondary" onClick={() => stop(row)} aria-label={t('chatAddCancelAria', { device: row.name })} data-testid="chat-add-cancel">{t('chatAddCancel')}</Button>
-                ) : !added ? (
+                ) : !added && !working ? (
                   <Button type="button" variant="secondary" disabled={busy} onClick={() => { void press(row); }} aria-label={t('chatAddPressAria', { device: row.name })} data-testid="chat-add-press">{t('chatAddPress')}</Button>
                 ) : null}
               </div>
