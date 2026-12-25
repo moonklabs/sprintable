@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 5228 (③) — the PROJECTS screen of a second computer / a phone (`PairedProjects`): the list the main computer already gives (`{id, name, slug}` and nothing else), one press opens that project's stories inside the cell.
+// story 5228 (③) — the PROJECTS screen of a second computer / a phone (`PairedProjects`): the list the main computer already gives (`{id, name, slug, description}`), one press opens that project's stories inside the cell.
 // Every request must be a row of the allow table (contracts/wp-gateway-allow-v1.json, read here as the judge); the list reads only.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +30,8 @@ const carried = (method: string, url: string): boolean => {
 
 const P1 = '33333333-3333-4333-8333-333333333333';
 const P2 = '33333333-3333-4333-8333-333333333334';
-const PROJECTS = [{ id: P1, name: '첫 프로젝트', slug: 'first' }, { id: P2, name: '둘째 프로젝트', slug: 'second' }, { id: 'not-a-uuid', name: '깨진', slug: 'x' }];
+const WORDS = '이 프로젝트가 하는 일을 한 줄로 적은 글';
+const PROJECTS = [{ id: P1, name: '첫 프로젝트', slug: 'first', description: WORDS }, { id: P2, name: '둘째 프로젝트', slug: 'second', description: null }, { id: 'not-a-uuid', name: '깨진', slug: 'x', description: 'a row without a real id' }];
 
 let asked: { method: string; url: string }[];
 let answer: () => Response;
@@ -66,11 +67,19 @@ const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.ur
 describe('the projects screen', () => {
   it('⭐ lists the person\'s projects by name (a row without a real id is left out), marks the connected one, and asks for nothing outside the table', async () => {
     await show(P1);
-    expect(rows().map((r) => r.textContent)).toEqual(['첫 프로젝트지금 연결된', '둘째 프로젝트']);
+    expect(rows().map((r) => r.textContent)).toEqual([`첫 프로젝트${WORDS}지금 연결된`, '둘째 프로젝트']);
     expect(document.querySelectorAll('[data-testid="paired-projects-current"]')).toHaveLength(1);
     expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('type') === 'button' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
     expect(rows().every((r) => !r.hasAttribute('role') && !r.hasAttribute('tabindex'))).toBe(true); // (the button takes the keyboard itself: no hand-made role · tab stop · key handler)
     expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/projects']);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐ (story 5237) the words of a project are the second line of ITS row (ds ListRow subtitle) — a project with none, or with only blanks, or with a non-text value draws no second line, and never takes another project\'s words', async () => {
+    answer = () => json({ data: [{ id: P1, name: '첫 프로젝트', slug: 'first', description: WORDS }, { id: P2, name: '둘째 프로젝트', slug: 'second', description: '   ' }, { id: '33333333-3333-4333-8333-333333333335', name: '셋째', slug: 'third', description: 7 }, { id: '33333333-3333-4333-8333-333333333336', name: '넷째', slug: 'fourth' }] });
+    await show(P1);
+    const second = (r: HTMLElement) => r.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent ?? null;
+    expect(rows().map((r) => [r.querySelector('div > div')?.textContent, second(r)])).toEqual([['첫 프로젝트', WORDS], ['둘째 프로젝트', null], ['셋째', null], ['넷째', null]]);
     expect(notCarried()).toEqual([]);
   });
 
