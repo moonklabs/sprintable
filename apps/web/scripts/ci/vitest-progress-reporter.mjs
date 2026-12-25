@@ -1,9 +1,9 @@
-// story 5240 — «웹 CI 시험 조각이 10분 한도에서 취소됨(실패 0)»: 시험 단계가 `vitest … | tail -80`이라 멈춘 동안 로그가 0줄이다.
-// 이 리포터는 파일 하나가 시작 · 끝날 때와, 한 파일이 STALL_SEC 넘게 안 끝날 때(지금 돌고 있는 시험 이름까지)를 파일로 남긴다.
-// 판정에 관여하지 않는다(리포터는 읽기만) — 출력은 VITEST_PROGRESS_LOG 파일(없으면 stderr).
+// story 5240 — the CI Test step runs `vitest … | tail -80`, so a step that is cancelled while a file hangs leaves a log with zero test lines.
+// This reporter writes one line when a test file starts, one when it ends (with its phase times), and a SLOW line every stallSec seconds a
+// file stays open (with the test it is in). It only reads — it changes no verdict. Output: the VITEST_PROGRESS_LOG file (stderr if unset).
+// Line shape (fields split on spaces): `[progress HH:MM:SS.mmm] start <file>` · `… end <file> <secs>s <state> · env=… tests=…ms` · `… SLOW <secs>s <file> · now: <test>`.
 import { appendFileSync } from 'node:fs';
 
-const STALL_SEC = Number(process.env.VITEST_PROGRESS_STALL_SEC ?? 45);
 const TICK_MS = 5000;
 
 function stamp() {
@@ -14,6 +14,7 @@ export default class ProgressReporter {
   constructor() {
     this.running = new Map(); // moduleId -> { startedAt, current, flagged }
     this.logPath = process.env.VITEST_PROGRESS_LOG;
+    this.stallSec = Number(process.env.VITEST_PROGRESS_STALL_SEC ?? 45);
     this.timer = undefined;
   }
 
@@ -32,7 +33,7 @@ export default class ProgressReporter {
     const now = Date.now();
     for (const [id, st] of this.running) {
       const secs = Math.round((now - st.startedAt) / 1000);
-      if (secs >= STALL_SEC && secs >= st.flagged + STALL_SEC) {
+      if (secs >= this.stallSec && secs >= st.flagged + this.stallSec) {
         st.flagged = secs;
         this.write(`SLOW ${secs}s ${id} · now: ${st.current ?? '(before first test)'}`);
       }
@@ -53,7 +54,11 @@ export default class ProgressReporter {
     const st = this.running.get(testModule.moduleId);
     this.running.delete(testModule.moduleId);
     const secs = st ? ((Date.now() - st.startedAt) / 1000).toFixed(1) : '?';
-    this.write(`end ${secs}s ${testModule.state()} ${testModule.moduleId}`);
+    const d = testModule.diagnostic();
+    const ms = (n) => Math.round(n);
+    this.write(
+      `end ${testModule.moduleId} ${secs}s ${testModule.state()} · env=${ms(d.environmentSetupDuration)} prep=${ms(d.prepareDuration)} collect=${ms(d.collectDuration)} setup=${ms(d.setupDuration)} tests=${ms(d.duration)}ms`,
+    );
   }
 
   onTestRunEnd() {

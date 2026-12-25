@@ -2087,7 +2087,7 @@ jobs:
         run: pnpm type-check
 
   ci-web-test:
-    name: "CI web · Test (${{ matrix.shard }}/3) — internal, not required"
+    name: "CI web · Test (${{ matrix.shard }}/${{ strategy.job-total }}) — internal, not required"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: github.event.action != 'edited' || github.event.changes.base != null
@@ -2095,7 +2095,12 @@ jobs:
       # every shard runs to the end — one run shows every failing shard (PO 11:04Z ③)
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # story 5240 — six shards, not three. Same commit, same shard: 281–492 s over 18 CI runs (12-25 probe, run 51757124239), the job
+        # limit is 600 s (≈570 s after setup) — a runner one notch slower than the slowest seen got the step cancelled (12-23 PR 6425 ·
+        # 12-25 PR 6467, 2 of 82 runs · no failing test, no stuck file: all 18 probe runs finished every file). The work per shard is
+        # what a slow runner multiplies, so halve it: ≈ 360 files per shard, ≈ 3 min typical, a cancel now needs a runner ≥ 2.5× slower.
+        # The shard count is read from the matrix (`strategy.job-total`) in the name and in `--shard=` below — one place to change.
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -2130,7 +2135,26 @@ jobs:
         # 느린 테스트를 **찾는** 관측용으로만 남는다 — 시한은 행 가드(5초 이상)뿐 · 일의 양은 결정적으로(scripts/test-utils/fs-work.ts).
         run: |
           set -o pipefail
-          pnpm vitest run --shard=${{ matrix.shard }}/3 --reporter=default --reporter=json --outputFile.json=/tmp/vitest-results.json 2>&1 | tail -80
+          # story 5240 — `| tail -80` shows nothing while a file hangs, so a cancelled step left a log with zero test lines. The progress
+          # reporter writes one line per test file start/end (and a SLOW line every 45 s a file stays open, with the test it is in) to a
+          # file; the always() step below prints what was still open when the step ended. Read-only: it changes no verdict.
+          export VITEST_PROGRESS_LOG=/tmp/vitest-progress.log
+          : > "$VITEST_PROGRESS_LOG"
+          pnpm vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=/tmp/vitest-results.json --reporter=./apps/web/scripts/ci/vitest-progress-reporter.mjs 2>&1 | tail -80
+
+      # story 5240 — what was still open when the Test step ended (cancelled at the 10-minute limit, or failed): the files that started
+      # and never ended, the SLOW lines, and what is running. Prints nothing when every file finished.
+      - name: Show test files still open (story 5240)
+        if: always()
+        run: |
+          [ -f /tmp/vitest-progress.log ] || { echo "no progress log"; exit 0; }
+          echo "files started: $(awk '$3=="start"' /tmp/vitest-progress.log | wc -l) · ended: $(awk '$3=="end"' /tmp/vitest-progress.log | wc -l)"
+          echo "--- started, not ended ---"
+          awk '$3=="start"{s[$4]=$0} $3=="end"{delete s[$4]} END{for(k in s) print s[k]}' /tmp/vitest-progress.log
+          echo "--- SLOW (45 s+) ---"
+          grep ' SLOW ' /tmp/vitest-progress.log | tail -20 || true
+          echo "--- running processes (by cpu) ---"
+          ps -eo pid,etimes,pcpu,rss,stat,args --sort=-pcpu | head -8 | cut -c1-200
 
       # story #3904 AC1 — 위 JSON을 후처리해 «느린 테스트 상위 30» 표를 이 스텝 자신의
       # 로그에 찍는다(별도 스텝 출력이라 위 Test 스텝의 `tail -80`에 안 잘린다). `if:
@@ -2159,7 +2183,9 @@ jobs:
         with:
           # one name per shard (story #4467 — upload-artifact v4 refuses a second upload under the same name in a run)
           name: vitest-duration-summary-${{ matrix.shard }}
-          path: /tmp/vitest-durations-summary.json
+          path: |
+            /tmp/vitest-durations-summary.json
+            /tmp/vitest-progress.log
           retention-days: 1
           if-no-files-found: ignore
 
