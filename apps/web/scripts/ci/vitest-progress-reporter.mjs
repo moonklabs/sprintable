@@ -6,6 +6,9 @@ import { appendFileSync } from 'node:fs';
 
 const TICK_MS = 5000;
 
+// a path with a space would split into two fields for the workflow's awk — encode it (the log is for reading, not for opening)
+const safe = (id) => String(id).replace(/\s/g, '%20');
+
 function stamp() {
   return new Date().toISOString().slice(11, 23);
 }
@@ -19,9 +22,14 @@ export default class ProgressReporter {
   }
 
   write(line) {
-    const text = `[progress ${stamp()}] ${line}\n`;
-    if (this.logPath) appendFileSync(this.logPath, text);
-    else process.stderr.write(text);
+    // never throws: a full disk or a bad path must not turn a passing test run red (the reporter only reads)
+    try {
+      const text = `[progress ${stamp()}] ${line}\n`;
+      if (this.logPath) appendFileSync(this.logPath, text);
+      else process.stderr.write(text);
+    } catch {
+      /* the log is best-effort */
+    }
   }
 
   onInit() {
@@ -35,14 +43,14 @@ export default class ProgressReporter {
       const secs = Math.round((now - st.startedAt) / 1000);
       if (secs >= this.stallSec && secs >= st.flagged + this.stallSec) {
         st.flagged = secs;
-        this.write(`SLOW ${secs}s ${id} · now: ${st.current ?? '(before first test)'}`);
+        this.write(`SLOW ${secs}s ${safe(id)} · now: ${st.current ?? '(before first test)'}`);
       }
     }
   }
 
   onTestModuleStart(testModule) {
     this.running.set(testModule.moduleId, { startedAt: Date.now(), current: undefined, flagged: 0 });
-    this.write(`start ${testModule.moduleId}`);
+    this.write(`start ${safe(testModule.moduleId)}`);
   }
 
   onTestCaseReady(testCase) {
@@ -57,12 +65,12 @@ export default class ProgressReporter {
     const d = testModule.diagnostic();
     const ms = (n) => Math.round(n);
     this.write(
-      `end ${testModule.moduleId} ${secs}s ${testModule.state()} · env=${ms(d.environmentSetupDuration)} prep=${ms(d.prepareDuration)} collect=${ms(d.collectDuration)} setup=${ms(d.setupDuration)} tests=${ms(d.duration)}ms`,
+      `end ${safe(testModule.moduleId)} ${secs}s ${testModule.state()} · env=${ms(d.environmentSetupDuration)} prep=${ms(d.prepareDuration)} collect=${ms(d.collectDuration)} setup=${ms(d.setupDuration)} tests=${ms(d.duration)}ms`,
     );
   }
 
   onTestRunEnd() {
     if (this.timer) clearInterval(this.timer);
-    for (const [id] of this.running) this.write(`UNFINISHED ${id}`);
+    for (const [id] of this.running) this.write(`UNFINISHED ${safe(id)}`);
   }
 }

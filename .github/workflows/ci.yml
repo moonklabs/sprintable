@@ -2146,7 +2146,10 @@ jobs:
       # and never ended, the SLOW lines, and what is running. Prints nothing when every file finished.
       - name: Show test files still open (story 5240)
         if: always()
+        # a printout, never a verdict: the runner's default shell is `bash -eo pipefail`, so every command below is allowed to fail
+        continue-on-error: true
         run: |
+          set +e +o pipefail
           [ -f /tmp/vitest-progress.log ] || { echo "no progress log"; exit 0; }
           echo "files started: $(awk '$3=="start"' /tmp/vitest-progress.log | wc -l) · ended: $(awk '$3=="end"' /tmp/vitest-progress.log | wc -l)"
           echo "--- started, not ended ---"
@@ -2155,6 +2158,7 @@ jobs:
           grep ' SLOW ' /tmp/vitest-progress.log | tail -20 || true
           echo "--- running processes (by cpu) ---"
           ps -eo pid,etimes,pcpu,rss,stat,args --sort=-pcpu | head -8 | cut -c1-200
+          exit 0
 
       # story #3904 AC1 — 위 JSON을 후처리해 «느린 테스트 상위 30» 표를 이 스텝 자신의
       # 로그에 찍는다(별도 스텝 출력이라 위 Test 스텝의 `tail -80`에 안 잘린다). `if:

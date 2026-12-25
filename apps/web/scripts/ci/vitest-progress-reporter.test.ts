@@ -79,6 +79,25 @@ describe('ProgressReporter', () => {
     expect(lines().filter((l) => l.includes(' SLOW '))).toHaveLength(2);
   });
 
+  it('a path with a space is written as one field (the workflow awk splits on spaces)', () => {
+    const r = new ProgressReporter();
+    r.onTestModuleStart(mod('/repo/a b.test.ts'));
+    expect(lines()[0]).toMatch(/\] start \/repo\/a%20b\.test\.ts$/);
+    expect(stillOpen()).toEqual(['/repo/a%20b.test.ts']);
+    r.onTestModuleEnd(mod('/repo/a b.test.ts'));
+    expect(stillOpen()).toEqual([]);
+  });
+
+  it('a log that cannot be written never throws into the test run', () => {
+    process.env.VITEST_PROGRESS_LOG = path.join(dir, 'no-such-dir', 'progress.log');
+    const r = new ProgressReporter();
+    expect(() => {
+      r.onTestModuleStart(mod('/repo/a.test.ts'));
+      r.onTestModuleEnd(mod('/repo/a.test.ts'));
+      r.onTestRunEnd();
+    }).not.toThrow();
+  });
+
   it('the run-end hook names any file still open as UNFINISHED', () => {
     const r = new ProgressReporter();
     r.onTestModuleStart(mod('/repo/hang.test.ts'));
