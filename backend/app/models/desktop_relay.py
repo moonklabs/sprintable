@@ -119,7 +119,7 @@ class DesktopSession(Base):
         CheckConstraint(f"work_hold_why IS NULL OR {_in('work_hold_why', SESSION_WORK_HOLD_WHYS)}", name="ck_desktop_sessions_work_hold_why"),
         # story 5245 (0528): the doing word and the rooms it may be shown in come together or not at all (and the word is from the closed list)
         CheckConstraint(f"doing_word IS NULL OR {_in('doing_word', SESSION_DOING_WORDS)}", name="ck_desktop_sessions_doing_word"),
-        CheckConstraint("(doing_word IS NULL) = (doing_rooms IS NULL)", name="ck_desktop_sessions_doing_all_or_none"),
+        CheckConstraint("(doing_word IS NULL) = (doing_rooms IS NULL) AND (doing_rooms IS NULL OR (jsonb_typeof(doing_rooms) = 'array' AND jsonb_array_length(doing_rooms) BETWEEN 1 AND 8))", name="ck_desktop_sessions_doing_all_or_none"),
         # story 4781 (0467): the sweep reads only the few rows that carry a waiting lift — a partial index keeps that read off the whole table
         Index("ix_desktop_sessions_limit_cleared_at", "limit_cleared_at", postgresql_where=text("limit_cleared_at IS NOT NULL")),
     )

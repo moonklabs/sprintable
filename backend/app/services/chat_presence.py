@@ -139,6 +139,25 @@ async def clear_working(conversation_id: str, member_id: str) -> None:
     await redis_shared.with_fallback(_op, _mem)
 
 
+async def working_rooms_of(member_id: str) -> list[str]:
+    """story 5245: the rooms in which this member has a live «working» line right now (read only; the same store `clear_member` empties). A failed read answers none."""
+
+    def _mem() -> list[str]:
+        _now = time.time()
+        return sorted(conv for conv, store in _working_store.items() if (e := store.get(member_id)) is not None and _now - e.updated_at <= _TTL_SEC)
+
+    if not _redis_enabled():
+        return _mem()
+
+    async def _op(client) -> list[str]:
+        return sorted(str(c) for c in await client.smembers(_member_convs_key(member_id)))
+
+    try:
+        return await redis_shared.with_fallback(_op, _mem)
+    except Exception:
+        return []
+
+
 async def clear_member(member_id: str) -> list[str]:
     """안전망: member 의 **전 conversation** working 제거(disconnect 시). 제거된 conv 목록 반환."""
 

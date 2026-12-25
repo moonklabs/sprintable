@@ -117,6 +117,11 @@ def test_the_closed_words_and_states_are_the_same_in_the_model_the_migration_the
     assert list(typing.get_args(desktop_relay.SessionDoing.model_fields["word"].annotation)) == WORDS
     mig = (pathlib.Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0528_desktop_session_doing.py").read_text(encoding="utf-8")
     assert re.findall(r"doing_word IN \(([^)]*)\)", mig) == ["'" + "','".join(WORDS) + "'"]
+    # the CHECK that holds the pair is one text in the model and in the migration
+    from app.models.desktop_relay import DesktopSession
+
+    model_rule = next(c.sqltext.text for c in DesktopSession.__table__.constraints if getattr(c, "name", None) == "ck_desktop_sessions_doing_all_or_none")
+    assert f'"{model_rule}"' in mig and "jsonb_typeof(doing_rooms) = 'array'" in model_rule
     assert session_doing._DOING_STATES == desktop_relay.DOING_STATES
     assert session_doing._TURN_ACTIVE_STATES == desktop_relay.TURN_ACTIVE_STATES
 
@@ -330,3 +335,72 @@ async def test_13_a_word_on_a_row_whose_state_carries_none_is_not_shown(world):
         assert line["member_id"] == agent and "doing" not in line, line
         await _sql(f"UPDATE desktop_sessions SET state = 'working' WHERE setup_id = '{device['setup_id']}'")
         assert [l.get("doing") for l in await _working(c, r1)] == ["read"]  # the same row, a state that carries it: shown
+
+
+# ── codex 01a2ad05 (PR 6477 @ ddd90a5a) — a turn that ends tells the rooms whose line goes · the rooms column is a real list ──────────────
+async def _told(monkeypatch):
+    from app.routers import events
+
+    told: list[dict] = []
+
+    async def _tell(org_id, event_type, data, *, member_ids=None):
+        if event_type == "conversation.working":
+            told.append(data)
+
+    monkeypatch.setattr(events, "push_to_org_members", _tell)
+    return told
+
+
+async def test_14_a_turn_that_ends_with_no_word_ever_said_still_tells_the_room(world, monkeypatch):
+    told = await _told(monkeypatch)
+    async with _client() as c:
+        device, agent, _p, r1, _r2, _r3 = await _scene(c, "d5245 n")
+        await _set_working(r1, agent)  # a delivery's line — the app never said a word (an older app)
+        await _report(c, device, agent, "working", 1)
+        await asyncio.sleep(0.3)
+        told.clear()
+        await _report(c, device, agent, "idle", 2)
+        await _until(lambda: any(e["conversation_id"] == r1 and e["working"] == [] for e in told), f"the room was not told the line is gone: {told}")
+
+
+async def test_15_a_snapshot_that_says_idle_tells_the_room_and_one_that_drops_the_session_leaves_the_line_as_the_delivery_made_it(world, monkeypatch):
+    told = await _told(monkeypatch)
+    async with _client() as c:
+        device, agent, _p, r1, _r2, _r3 = await _scene(c, "d5245 o")
+        await _set_working(r1, agent)
+        await _report(c, device, agent, "working", 1)
+        await asyncio.sleep(0.3)
+        told.clear()
+        row = {"session_key": "s-1", "agent_member_id": agent, "runtime": "claude", "state": "idle", "at": _now().isoformat()}
+        r = await c.put("/api/v2/desktop/relay/sessions", headers=_tok(device["device_token"]), json={"report_seq": 2, "sessions": [row]})
+        assert r.status_code == 200, r.text
+        await _until(lambda: any(e["conversation_id"] == r1 and e["working"] == [] for e in told), f"the room was not told the line is gone: {told}")
+        assert await _working(c, r1) == []
+        # a snapshot that no longer holds the session: it is stopped, nothing governs the line any more — the read and the event say the same (the delivery basis, as for any agent with no live session)
+        await _set_working(r1, agent)
+        r = await c.put("/api/v2/desktop/relay/sessions", headers=_tok(device["device_token"]), json={"report_seq": 3, "sessions": []})
+        assert r.status_code == 200, r.text
+        assert [l["member_id"] for l in await _working(c, r1)] == [agent]
+
+
+async def test_16_an_idle_report_after_an_idle_report_tells_nobody(world, monkeypatch):
+    told = await _told(monkeypatch)
+    async with _client() as c:
+        device, agent, _p, r1, _r2, _r3 = await _scene(c, "d5245 p")
+        await _report(c, device, agent, "idle", 1)
+        await _set_working(r1, agent)  # a NEW delivery's line, no turn of the computer's own going
+        await asyncio.sleep(0.3)
+        told.clear()
+        await _report(c, device, agent, "idle", 2)
+        await asyncio.sleep(0.6)
+        assert [e for e in told if e["conversation_id"] == r1] == [], "a report that ends no turn made the room read again"
+
+
+@pytest.mark.parametrize("word, rooms", [("'read'", "'null'::jsonb"), ("'read'", "'[]'::jsonb"), ("'read'", "'{}'::jsonb"), ("NULL", "'null'::jsonb"), ("'read'", "'[1,2,3,4,5,6,7,8,9]'::jsonb")])
+async def test_17_the_column_pair_refuses_a_rooms_value_that_is_not_a_list_of_one_to_eight(world, word, rooms):
+    async with _client() as c:
+        device, agent, *_ = await _scene(c, "d5245 q")
+        await _report(c, device, agent, "working", 1)
+        with pytest.raises(Exception, match="ck_desktop_sessions_doing"):
+            await _sql(f"UPDATE desktop_sessions SET doing_word = {word}, doing_rooms = {rooms} WHERE setup_id = '{device['setup_id']}'")
+        await _sql(f"UPDATE desktop_sessions SET doing_word = 'read', doing_rooms = '[\"{uuid.uuid4()}\"]'::jsonb WHERE setup_id = '{device['setup_id']}'")  # a real list is taken

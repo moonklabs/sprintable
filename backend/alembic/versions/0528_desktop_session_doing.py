@@ -36,7 +36,7 @@ def upgrade() -> None:
     )
     op.create_check_constraint(
         "ck_desktop_sessions_doing_all_or_none", "desktop_sessions",
-        "(doing_word IS NULL) = (doing_rooms IS NULL)",
+        "(doing_word IS NULL) = (doing_rooms IS NULL) AND (doing_rooms IS NULL OR (jsonb_typeof(doing_rooms) = 'array' AND jsonb_array_length(doing_rooms) BETWEEN 1 AND 8))",
     )
 
 
