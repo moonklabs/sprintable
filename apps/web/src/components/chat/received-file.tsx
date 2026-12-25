@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
@@ -30,7 +30,10 @@ function sizeText(bytes: number | undefined, locale: string): string | null {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: u === 0 ? 0 : 1 }).format(n)} ${units[u]}`;
 }
 
-export function ReceivedFile({ conversationId, messageId, index, name, size, locale }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string }) {
+/** story 5254 — a press elsewhere on the screen (the large view's «download») starts the very same receive: it does nothing while one is under way or done, and starts again after a failure */
+export interface ReceivedFileHandle { receive: () => void }
+
+export function ReceivedFile({ conversationId, messageId, index, name, size, locale, ref }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string; ref?: Ref<ReceivedFileHandle> }) {
   const t = useTranslations('chats');
   const saver = useFileSaver();
   // the words of the phone differ on purpose (contract «the words of the buttons»): its «open» hands the file to the system's list of apps, and its second button opens the system's «where to save» window — not a folder
@@ -47,9 +50,8 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
   };
   useEffect(() => () => run.current?.abort(), []);
 
-  if (saver === null || state.at === 'elsewhere') return <OnMainComputerLine what="file" words={name} />;
-
   const receive = () => once(async () => {
+    if (saver === null) return; // (the card is not drawn then: only a press through the handle could reach here)
     const ctl = new AbortController();
     run.current = ctl;
     setState({ at: 'receiving', done: 0, of: 1 });
@@ -61,6 +63,10 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
     if (r.ok) setState({ at: 'ready', id: r.id, openable: r.openable, opened: null });
     else setState(r.why === 'not_available' ? { at: 'elsewhere' } : { at: 'failed', why: r.why });
   });
+
+  useImperativeHandle(ref, () => ({ receive: () => { if (saver !== null && (state.at === 'idle' || state.at === 'failed')) void receive(); } }));
+
+  if (saver === null || state.at === 'elsewhere') return <OnMainComputerLine what="file" words={name} />;
 
   const meta = sizeText(size, locale);
   return (

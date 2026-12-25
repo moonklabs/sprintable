@@ -34,7 +34,7 @@ interface MessageContextMenuProps {
    * 대상을 명시한다(유나 규격) — 라벨은 "차단"이 아니라 "사용자 차단"이어야 한다. */
   onBlock?: () => void;
   /** story 5073 — given only when the right-click landed on a PICTURE of the message: «copy image» · «save image» of that picture come first. Omitted = the menu is what it was. */
-  imageActions?: { onCopyImage: () => void; onSaveImage: () => void };
+  imageActions?: { onCopyImage: () => void; /** story 5254 — absent on a screen whose app cannot save a file: no row, not a row that does nothing */ onSaveImage?: () => void };
   /** story 5073 — the big picture view's own right-click: ONLY the picture's two items (the same menu, no message items) */
   imageOnly?: boolean;
 }
@@ -93,16 +93,18 @@ export function MessageContextMenu({ x, y, isMine, onReply, onCopy, selectedText
             <ImageDown className="size-ds-icon-sm text-muted-foreground" />
             {tChats('imageCopy')}
           </Button>
+          {imageActions.onSaveImage && (
           <Button
             type="button"
             variant="ghost"
             role="menuitem"
-            onClick={() => { imageActions.onSaveImage(); onClose(); }}
+            onClick={() => { imageActions.onSaveImage?.(); onClose(); }}
             className="flex h-auto min-h-0 w-full min-w-0 justify-start gap-2.5 whitespace-nowrap rounded-none border-0 px-3 py-2 text-sm font-normal touch:min-h-ds-touch"
           >
             <Download className="size-ds-icon-sm text-muted-foreground" />
             {tChats('imageSave')}
           </Button>
+          )}
           {!imageOnly && <div className="my-1 border-t border-border" />}
         </>
       )}
