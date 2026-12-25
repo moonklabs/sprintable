@@ -71,7 +71,7 @@ const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.ur
 describe('the agents screen', () => {
   it('⭐ lists the agents by name with what each is and whether it is connected (a person\'s row and a row without a real id are left out), and asks for nothing outside the table', async () => {
     await show();
-    expect(rows().map((r) => r.textContent)).toEqual(['산산티아고developer · Claude Code연결됨', '대대기 중Claude Code아직 연결 안 됨', '꺼꺼진 에이전트developer · Claude Code꺼짐']);
+    expect(rows().map((r) => r.textContent)).toEqual(['산산티아고developer · Claude Code · 온라인연결됨', '대대기 중Claude Code · 오프라인연결 안 됨', '꺼꺼진 에이전트developer · Claude Code · 온라인비활성']);
     expect(document.body.textContent).not.toContain('사람'); expect(document.body.textContent).not.toContain('깨진');
     expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
     expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/team-members?type=agent']);
@@ -89,13 +89,14 @@ describe('the agents screen', () => {
     expect(asked.every((a) => a.method === 'GET')).toBe(true);
   });
 
-  it('⭐ a press opens that agent (its name, what it is, whether it is connected) from one read of the agent, and «목록으로» comes back', async () => {
+  it('⭐ a press opens that agent (its name, what it is, whether it is online and whether it is connected) from one read of the agent, and «목록으로» comes back', async () => {
     one = (id) => json({ data: { ...AGENTS.find((a) => a.id === id), verified: false } }); // (the one read is newer than the list: it wins)
     await show();
     await act(async () => { rows()[0]!.click(); }); await settle();
     expect(q('paired-agents-open')).not.toBeNull();
     expect(q('paired-agents-name')?.textContent).toBe('산티아고');
     expect(q('paired-agents-kind')?.textContent).toBe('developer · Claude Code');
+    expect(q('paired-agents-presence')?.textContent).toBe('온라인');
     expect(q('paired-agents-not-connected')).not.toBeNull(); expect(q('paired-agents-connected')).toBeNull();
     expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/team-members?type=agent', `GET /api/team-members/${A1}`]);
     await act(async () => { q('paired-agents-back')!.click(); }); await settle();
@@ -122,6 +123,35 @@ describe('the agents screen', () => {
     await act(async () => { (q('paired-agents-failed')!.querySelector('button') as HTMLButtonElement).click(); }); await settle();
     expect(q('paired-agents-empty')).not.toBeNull();
     expect(q('paired-agents-note')).not.toBeNull();
+  });
+
+  it('⭐ (story 5237) the connection and the presence of a row are drawn by the rule of the main computer\'s rows: the presence in WORDS beside the face\'s dot, «연결됨» as plain words (no chip dot of its own), «연결 안 됨» the needs-hand chip, «비활성» for a switched-off agent', async () => {
+    await show();
+    const [on, offline, off] = rows();
+    expect(on!.querySelector('[data-testid="paired-agents-connected"]')?.textContent).toBe('연결됨');
+    expect(on!.querySelector('[data-testid="paired-agents-connected"]')?.tagName).toBe('SPAN');          // plain words — not a ds Chip (a Chip carries the dot that disagreed with the face's)
+    expect(on!.querySelector('[data-slot="ds-chip"]')).toBeNull();
+    expect(offline!.querySelector('[data-testid="paired-agents-not-connected"]')?.textContent).toBe('연결 안 됨');
+    expect(offline!.querySelector('[data-testid="paired-agents-not-connected"]')?.getAttribute('data-slot')).toBe('ds-chip');
+    expect(off!.querySelector('[data-testid="paired-agents-off"]')?.textContent).toBe('비활성');
+    expect(off!.querySelector('[data-testid="paired-agents-connected"]')).toBeNull(); expect(off!.querySelector('[data-testid="paired-agents-not-connected"]')).toBeNull();
+    expect(rows().map((r) => r.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent)).toEqual(['developer · Claude Code · 온라인', 'Claude Code · 오프라인', 'developer · Claude Code · 온라인']);
+  });
+
+  it('⭐ (story 5237) a presence the server does not tell reads «오프라인» (as the main computer\'s row does); the idle word is the main computer\'s «대기»; the role is the agent_role as it is (the main computer draws it raw too)', async () => {
+    list = () => json({ data: [cell(A1, { name: '하나', presence_status: null, agent_role: 'developer' }), cell(A2, { name: '둘', presence_status: 'idle', agent_role: 'qa' })] });
+    await show();
+    expect(rows().map((r) => r.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent)).toEqual(['developer · Claude Code · 오프라인', 'qa · Claude Code · 대기']);
+  });
+
+  it('⭐ (story 5237) the system sender is never told «연결 안 됨» and says in a sentence, in its own screen, that it needs no connecting', async () => {
+    const SYS = cell(A1, { name: '시스템 발행', runtime_type: 'system-publisher', verified: false, agent_role: null });
+    list = () => json({ data: [SYS] }); one = () => json({ data: SYS });
+    await show();
+    expect(q('paired-agents-not-connected')).toBeNull(); expect(q('paired-agents-connected')).toBeNull();
+    await act(async () => { rows()[0]!.click(); }); await settle();
+    expect(q('paired-agents-system')?.textContent).toBe('Sprintable이 자동으로 남기는 알림·기록의 보낸 이예요 — 따로 연결하지 않아도 돼요.');
+    expect(q('paired-agents-not-connected')).toBeNull();
   });
 
   it('the words follow the language of the window', async () => {
