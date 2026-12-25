@@ -115,7 +115,7 @@ describe('the board view of the stories screen', () => {
   it('⭐ a press on a card opens THAT story in the reading pane («목록으로» comes back to the board, which keeps its columns)', async () => {
     await show(); await toBoard();
     const card = [...document.querySelectorAll('[data-testid="paired-board-card"]')].find((c) => c.textContent?.includes('둘째 스토리')) as HTMLElement;
-    await act(async () => { card.click(); }); await settle();
+    await act(async () => { card.querySelector('button')!.click(); }); await settle();
     expect(q('paired-stories-reading')!.textContent).toContain('둘째 스토리');
     expect(asked.some((a) => a.url === `/api/stories/${S(2)}`)).toBe(true);
     expect(q('paired-board')).toBeNull(); expect(q('paired-stories-back')).not.toBeNull();
@@ -189,6 +189,31 @@ describe('the board view of the stories screen', () => {
     await act(async () => { input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await settle();
     await act(async () => { release(); }); await settle();
     expect(inColumn('backlog')).toEqual([]); expect(inColumn('in-progress')).toEqual([]); expect(inColumn('done')).toEqual(['14끝난 스토리']);
+  });
+
+  it('a column with more rows has its own «더 보기», named with the column, that asks that column\'s next page only', async () => {
+    await show();
+    const was = global.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const u = new URL(String(input), 'http://x');
+      if (u.pathname === '/api/stories' && u.searchParams.get('status') === 'backlog') {
+        asked.push({ method: 'GET', url: String(input), body: null });
+        return u.searchParams.get('cursor') === 'c1'
+          ? json({ data: [{ id: S(5), title: '다음 쪽 스토리', status: 'backlog', story_number: 15 }], meta: { hasMore: false, nextCursor: null } })
+          : json({ data: [ALL[0]], meta: { hasMore: true, nextCursor: 'c1' } });
+      }
+      return (was as typeof fetch)(input, init);
+    }));
+    await toBoard();
+    const more = document.querySelectorAll('[data-testid="paired-board-more"]');
+    expect(more).toHaveLength(1);
+    expect(more[0]!.getAttribute('aria-label')).toBe(ko.chats.chatOnlyBoardMoreAria.replace('{column}', ko.chats.chatOnlyStoryStatusBacklog));
+    asked = [];
+    await act(async () => { (more[0] as HTMLElement).click(); }); await settle();
+    const reads = asked.map((a) => new URL(a.url, 'http://x').searchParams);
+    expect(reads).toHaveLength(1); expect(reads[0]!.get('cursor')).toBe('c1'); expect(reads[0]!.get('status')).toBe('backlog');
+    expect(inColumn('backlog')).toEqual(['11첫 스토리', '15다음 쪽 스토리']);
+    expect(notCarried()).toEqual([]);
   });
 
   it('a drop on its own column, on nothing, or on a place that is no status writes nothing', async () => {

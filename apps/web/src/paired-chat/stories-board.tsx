@@ -37,22 +37,22 @@ export interface StoriesBoardProps {
 }
 
 function Card({ story, onOpen, untitled }: { story: BoardStory; onOpen: () => void; untitled: string }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: story.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } = useDraggable({ id: story.id });
   return (
-    <button
-      type="button"
-      ref={setNodeRef}
-      {...attributes}
-      {...listeners}
-      onClick={onOpen}
-      style={transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined}
-      className={cn('flex w-full min-w-0 flex-col gap-1 rounded-ds-control border border-ds-line bg-ds-surface px-3 py-2 text-left touch:min-h-ds-touch text-ds-body text-ds-ink', isDragging && 'relative z-10 opacity-90 ring-2 ring-ds-action')}
-      data-testid="paired-board-card"
-      data-story-id={story.id}
-    >
-      {story.story_number != null ? <span className="text-ds-small text-ds-ink-3">{story.story_number}</span> : null}
-      <span className="line-clamp-3 break-keep [overflow-wrap:anywhere]">{story.title || untitled}</span>
-    </button>
+    <div ref={setNodeRef} style={transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined} className={cn('min-w-0', isDragging && 'relative z-10 opacity-90')} data-testid="paired-board-card" data-story-id={story.id}>
+      <Button
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        type="button"
+        variant="secondary"
+        onClick={onOpen}
+        className={cn('h-auto w-full min-w-0 flex-col items-start justify-start gap-1 whitespace-normal border-ds-line bg-ds-surface py-2 text-left', isDragging && 'ring-2 ring-ds-action')}
+      >
+        {story.story_number != null ? <span className="text-ds-small text-ds-ink-3">{story.story_number}</span> : null}
+        <span className="line-clamp-3 break-keep [overflow-wrap:anywhere]">{story.title || untitled}</span>
+      </Button>
+    </div>
   );
 }
 
@@ -138,7 +138,7 @@ export default function StoriesBoard({ projectId, query, statuses, statusWord, r
             <ColumnBox key={s} id={s} label={statusWord(s) ?? s} count={c.rows.length} more={c.more}>
               {c.failed ? <p className="m-0 px-1 text-ds-small text-ds-failed" data-testid="paired-board-column-failed">{t('chatOnlyStoriesFailed')}</p> : null}
               {c.rows.map((r) => <Card key={r.id} story={r} untitled={t('chatOnlyDocsUntitled')} onOpen={() => onOpen({ id: r.id, title: r.title })} />)}
-              {c.more && c.next ? <Button type="button" variant="secondary" onClick={() => { void load(s, c.next, seq.current); }} data-testid="paired-board-more">{t('chatOnlyDocsMore')}</Button> : null}
+              {c.more && c.next ? <Button type="button" variant="secondary" aria-label={t('chatOnlyBoardMoreAria', { column: statusWord(s) ?? s })} onClick={() => { void load(s, c.next, seq.current); }} data-testid="paired-board-more">{t('chatOnlyDocsMore')}</Button> : null}
             </ColumnBox>
           );
         })}
