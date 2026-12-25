@@ -6272,7 +6272,7 @@
     "chatOnlyDocsProjectsFailed": "프로젝트 목록을 불러오지 못했어요. 본체 컴퓨터 앱이 새 버전이어야 해요.",
     "chatOnlyDocsNoProjects": "볼 수 있는 프로젝트가 없어요.",
     "chatOnlyDocsMore": "더 보기",
-    "chatOnlyBoardMoreAria": "{column} 칸 더 보기",
+    "chatOnlyBoardMoreAria": "{column} 칸의 다음 쪽 불러오기",
     "chatOnlyDocsPick": "읽을 문서를 골라 주세요.",
     "chatOnlyDocsUntitled": "제목 없음",
     "chatOnlyDocsBack": "목록으로",

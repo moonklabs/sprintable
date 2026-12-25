@@ -6272,7 +6272,7 @@
     "chatOnlyDocsProjectsFailed": "Could not load the projects. The app on your main computer needs to be a newer version.",
     "chatOnlyDocsNoProjects": "There is no project you can see.",
     "chatOnlyDocsMore": "Show more",
-    "chatOnlyBoardMoreAria": "Show more in {column}",
+    "chatOnlyBoardMoreAria": "Load the next page of {column}",
     "chatOnlyDocsPick": "Choose a document to read.",
     "chatOnlyDocsUntitled": "Untitled",
     "chatOnlyDocsBack": "Back to the list",

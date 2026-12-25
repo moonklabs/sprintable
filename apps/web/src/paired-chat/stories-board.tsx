@@ -6,7 +6,7 @@
 // the endpoint that runs the state machine) — no new row of the allow table. The main board also reads labels · sprints · people · gates; those groups are not carried, so the cards say a number and a title and nothing else.
 // This file is its own chunk (the drag library is only needed here): the first screen of the window does not carry it. A card is also reachable without dragging: a press opens the story, whose pane has the status select.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ds/button';
 import { ErrorState } from '@/components/ds/error-state';
@@ -73,8 +73,8 @@ export default function StoriesBoard({ projectId, query, statuses, statusWord, r
   const [cols, setCols] = useState<Record<string, Column>>({});
   const seq = useRef(0);
   const dropping = useRef(false);
-  // a drag needs a held press (a plain press is «open»; a finger that moves is a scroll); the keyboard drag of the main board is not carried (the pane of a story has the status select)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { delay: 250, tolerance: 8 } }), useSensor(KeyboardSensor));
+  // a drag needs a held press (a plain press is «open»; a finger that moves is a scroll). No keyboard sensor: it would take Enter / Space from the card (the press that opens the story) — the keyboard way to a status is the select in the story's pane
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { delay: 250, tolerance: 8 } }));
 
   const load = useCallback(async (status: string, cursor: string | null, mine: number) => {
     try {

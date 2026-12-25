@@ -148,6 +148,7 @@ describe('the board view of the stories screen', () => {
 
   it('⭐ a drag needs a HELD press (a plain press opens, a moving finger scrolls): the pointer sensor carries a hold and a tolerance', async () => {
     await show(); await toBoard();
+    expect(captured.sensors).toHaveLength(1); // (no keyboard sensor: it would take Enter / Space from the card that opens the story)
     const pointer = captured.sensors!.find((x) => x.options?.activationConstraint);
     expect(pointer?.options?.activationConstraint?.delay).toBeGreaterThanOrEqual(200);
     expect(pointer?.options?.activationConstraint?.tolerance).toBeGreaterThan(0);
