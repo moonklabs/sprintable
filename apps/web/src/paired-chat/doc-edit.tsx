@@ -17,6 +17,7 @@ import { ErrorState } from '@/components/ds/error-state';
 import { Input, Textarea } from '@/components/ds/input';
 import { fetchWithAuth } from '@/lib/db/client';
 import { docReadableHere } from '@/lib/chat-only-screen';
+import { useWhenShownAgain } from './shown-again';
 
 /** story 5228 (PR 3): the main computer's own editor, read when a document is opened for editing (a separate chunk: the chat's first screen does not load it) */
 const DocEditor = lazy(() => import('@/components/docs/doc-editor').then((m) => ({ default: m.DocEditor })));
@@ -190,6 +191,27 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
       say('saved');
     } catch { say('later'); }
   };
+
+  /**
+   * story 5228 (AC7 «다른 기기에 바로 보인다»): when the window is shown again a CLEAN editor reads the document once more — what another device saved is what the fields show. Words that are not saved come first, always: nothing is read while there is
+   * something typed (not saved), a save on its way, a save about to start, a draft given back, or a line that is not «saved» (a conflict is answered the way it always was: the person's own «load the latest»). Typing that starts while the read is on its way also wins.
+   */
+  const refreshIfClean = () => {
+    const clean = () => docRefd.current !== null && !dirty() && !flight.current && timer.current === null && statusRef.current === 'saved';
+    if (!clean()) return;
+    void (async () => {
+      try {
+        const got = await readDoc(docRef, boundProjectId);
+        if (got === 'format' || !alive.current || !clean() || got.updatedAt === baseRef.current) return;
+        docRefd.current = got;
+        savedRef.current = { title: got.title, content: got.content }; baseRef.current = got.updatedAt;
+        titleRef.current = got.title; contentRef.current = got.content;
+        setFormat(got.format); setTitleState(got.title); setContentState(got.content);
+        drafts.delete(got.id);
+      } catch { /* (the fields keep what they show: a read that fails changes nothing) */ }
+    })();
+  };
+  useWhenShownAgain(refreshIfClean);
 
   // «back»: what is not saved is tried first; when it still is not saved the person STAYS (the line says why) — pressing again leaves, the text kept as a draft
   const armed = useRef(false);
