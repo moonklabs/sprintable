@@ -134,10 +134,19 @@ def test_the_watch_body_takes_the_words_too_and_refuses_any_other_extra_word():
 
 
 def _mcp_write_paths() -> list[tuple[str, str, str]]:
-    """(file, method, path) of every `client.post / post_full / put / patch("<literal path>", …)` of the MCP tools — a call whose path is a variable (`upload_attachments(upload_path …)`) is not seen by this scan."""
+    """(file, method, path) of every MCP write whose path is a literal: `client.post / post_full / put / patch("<path>", …)`, `client.request("POST|PUT|PATCH", "<path>", …)` (the retro tools) and `upload_attachments("<path>", …)` (a POST of every
+    attachment). Not seen: a path held in a variable and a call built from several pieces — the first test above reads the client's own lines, so a new KIND of write has to be added here on purpose."""
     root = CLIENT.parent
-    pat = re.compile(r"client\.(post_full|post|put|patch)\(\s*f?[\"']([^\"']+)[\"']")
-    return [(f.relative_to(root).as_posix(), m.group(1).upper().replace("_FULL", ""), m.group(2)) for f in sorted(root.rglob("*.py")) for m in pat.finditer(f.read_text(encoding="utf-8"))]
+    verbs = re.compile(r"client\.(post_full|post|put|patch)\(\s*f?[\"']([^\"']+)[\"']")
+    generic = re.compile(r"client\.request\(\s*[\"'](POST|PUT|PATCH)[\"']\s*,\s*f?[\"']([^\"']+)[\"']")
+    upload = re.compile(r"upload_attachments\(\s*f?[\"']([^\"']+)[\"']")
+    out: list[tuple[str, str, str]] = []
+    for f in sorted(root.rglob("*.py")):
+        text, rel = f.read_text(encoding="utf-8"), f.relative_to(root).as_posix()
+        out += [(rel, m.group(1).upper().replace("_FULL", ""), m.group(2)) for m in verbs.finditer(text)]
+        out += [(rel, m.group(1), m.group(2)) for m in generic.finditer(text)]
+        out += [(rel, "POST", m.group(1)) for m in upload.finditer(text)]
+    return out
 
 
 def _norm(path: str) -> str:
@@ -160,7 +169,7 @@ def test_no_write_of_an_mcp_tool_lands_on_a_body_that_refuses_the_clients_contex
             for m in r.methods & {"POST", "PUT", "PATCH"}:
                 bodies[(m, _norm(r.path))] = (ann.__name__, set(ann.model_fields), ann.model_config.get("extra"))
     paths = _mcp_write_paths()
-    assert len(paths) > 40  # (the scan sees the tools' lines — a rename of the call shape would make the check below vacuous)
+    assert len(paths) > 70 and any("retro" in f for f, _, _ in paths) and any(f.endswith("chat.py") and p.endswith("/messages/{args.message_id}") for f, _, p in paths)  # (the scan sees the tools' lines — a rename of the call shape would make the check below vacuous)
     seen = [(f, m, p) for f, m, p in paths if (m, _norm(p)) in bodies]
     assert len(seen) > 30  # (…and most of those paths are found among the routes)
     refused = [(f, m, p, bodies[(m, _norm(p))][0]) for f, m, p in seen if bodies[(m, _norm(p))][2] == "forbid" and not _client_context_words() <= bodies[(m, _norm(p))][1]]
