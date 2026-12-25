@@ -1,5 +1,5 @@
 import { handleApiError } from '@/lib/api-error';
-import { apiSuccess, ApiErrors } from '@/lib/api-response';
+import { apiSuccess, apiSuccessNoStore, ApiErrors } from '@/lib/api-response';
 import { createTeamMemberSchema } from '@sprintable/shared';
 import { proxyToFastapi } from '@/lib/fastapi-proxy';
 import { getServerSession } from '@/lib/db/server';
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     const _r = await proxyToFastapi(proxied, '/api/v2/team-members');
     if (!_r.ok) return _r;
     if (_r.status === 204) return apiSuccess({ ok: true });
-    return apiSuccess(await _r.json());
+    return apiSuccessNoStore(await _r.json());   // story 5236: a new AGENT's key plaintext is in this answer — never cached
   } catch (err: unknown) {
     return handleApiError(err);
   }

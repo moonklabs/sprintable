@@ -59,6 +59,8 @@ def test_01_every_write_route_of_a_gateway_session_carries_the_commit_guard():
         "/api/v2/docs",
         "/api/v2/docs/{id}",
         "/api/v2/docs/{id}/comments",
+        "/api/v2/agents/{agent_id}/api-keys",                      # story 5236 P2: make = replace (round 1 asks, round 2 acts)
+        "/api/v2/agents/{agent_id}/api-keys/{key_id}",             # story 5236 P2: end one key
     ]), seen_write_routes
 
 

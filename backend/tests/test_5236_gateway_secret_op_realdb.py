@@ -228,7 +228,7 @@ async def test_04_the_request_keeps_the_exact_arguments_and_one_open_request_per
         await w.sql("UPDATE gateway_secret_op_requests SET created_at = created_at - interval '11 seconds' WHERE binding_id = :b", b=sc["b"][0])
         second = await _request(sc)
         assert (await _row(sc, req.request_handle)).cancelled_at is not None and (await _row(sc, second.request_handle)).cancelled_at is None
-        assert (await w.sql("SELECT count(*) FROM gateway_secret_op_requests WHERE consumed_at IS NULL AND cancelled_at IS NULL")).scalar_one() == 1
+        assert (await w.sql("SELECT count(*) FROM gateway_secret_op_requests WHERE consumed_at IS NULL AND cancelled_at IS NULL AND binding_id = :b", b=sc["b"][0])).scalar_one() == 1
     finally:
         await _close(sc["engine"], w)
 
@@ -622,4 +622,4 @@ async def test_13_no_web_route_reaches_the_approval_or_the_list():
     import re
 
     users = [str(p.relative_to(root)) for p in root.rglob("*.py") if re.search(r"import gateway_secret_op|gateway_secret_op import|GatewaySecretOpRequest", p.read_text()) and p.name != "gateway_secret_op.py"]
-    assert sorted(users) == ["models/__init__.py", "services/gateway_door_handler.py"], users                     # P2 adds the key routes: THIS list is the one that must then name them
+    assert sorted(users) == ["models/__init__.py", "services/gateway_agent_keys.py", "services/gateway_door_handler.py"], users   # P2: the key routes' service is the third reader (it spends the approval; it never lists or signs one)
