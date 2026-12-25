@@ -247,10 +247,12 @@ async def write_answer(db: AsyncSession, setup: DesktopSetup, command_id: uuid.U
         select(DesktopCommand).where(DesktopCommand.id == command_id, DesktopCommand.setup_id == setup.id, DesktopCommand.kind == road.ask_kind).with_for_update()
     )).scalar_one_or_none()
     await purge_expired(db)
+    if cmd is None:  # a command of the OTHER road (or none): its ask row is not looked at, not locked, not changed
+        raise DesktopRelayError(404, road.word("direct_ask_not_found"), "no such ask on this device")
     row = (await db.execute(
         select(DesktopDirectAsk).where(DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.setup_id == setup.id).with_for_update()
     )).scalar_one_or_none()
-    if row is None or cmd is None:
+    if row is None:
         raise DesktopRelayError(404, road.word("direct_ask_not_found"), "no such ask on this device")
     if row.expires_at <= _now():
         await db.execute(delete(DesktopDirectAsk).where(DesktopDirectAsk.command_id == command_id))
@@ -282,8 +284,11 @@ async def read_answer(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
 
     not_found = DesktopRelayError(404, road.word("direct_ask_not_found"), "no such ask")
     now = _now()
-    row = (await db.execute(select(DesktopDirectAsk).where(DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id))).scalar_one_or_none()
-    if row is None:
+    row = (await db.execute(
+        select(DesktopDirectAsk).join(DesktopCommand, DesktopCommand.id == DesktopDirectAsk.command_id)
+        .where(DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id, DesktopCommand.kind == road.ask_kind)
+    )).scalar_one_or_none()
+    if row is None:  # (a row of the other road is «not found» here, before anything of it is read, polled-gap-judged or deleted)
         raise not_found
     if row.expires_at <= now:
         await db.execute(delete(DesktopDirectAsk).where(DesktopDirectAsk.command_id == command_id))
@@ -326,10 +331,13 @@ async def read_answer(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
     return {"state": "done", "code": cmd.result_code, "envelope": taken["envelope"]}
 
 
-async def finish_ask(db: AsyncSession, *, user_id: uuid.UUID, setup_id: uuid.UUID, command_id: uuid.UUID) -> bool:
+async def finish_ask(db: AsyncSession, *, user_id: uuid.UUID, setup_id: uuid.UUID, command_id: uuid.UUID, road: Road = DIRECT) -> bool:
     """The person gives the ask up (the screen closed): the row goes now. Only the asker's own row — any other id deletes nothing, and says so the same way."""
     gone = (await db.execute(
-        delete(DesktopDirectAsk).where(DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id).returning(DesktopDirectAsk.command_id)
+        delete(DesktopDirectAsk).where(
+            DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id,
+            DesktopDirectAsk.command_id.in_(select(DesktopCommand.id).where(DesktopCommand.id == command_id, DesktopCommand.kind == road.ask_kind)),  # only this road's own row
+        ).returning(DesktopDirectAsk.command_id)
     )).scalar_one_or_none()
     return gone is not None
 

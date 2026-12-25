@@ -275,3 +275,40 @@ async def test_s11_remote_control_turned_off_takes_the_waiting_chat_asks_with_it
         assert len(await _rows(sid)) == 1
         await _remote_control_switch(c, False)
         assert await _rows(sid) == [], "no answer stays for a computer that cannot be reached"
+
+
+async def test_s12_a_give_up_a_poll_and_a_put_of_one_road_touch_nothing_of_the_others_row(world):
+    async with _client() as c:
+        device, _a, phone, sid = await _setup(c, "d5227 mac j")
+        chat = _body(sid, phone)
+        chat_id = (await _ask(c, sid, chat)).json()["command_id"]
+        await _delivered(chat_id)
+        await _age(sid)
+        dkey = str(uuid.uuid4())
+        dbody = {"idempotency_key": dkey, "phone_key_id": phone, "envelope": _env(sid, dkey, kind="direct_open", session_key="direct", ct=b64(240))}
+        direct_id = (await c.post(f"/api/v2/desktop/computers/{sid}/direct", json=dbody, headers=_person(OWNER))).json()["command_id"]
+        await _delivered(direct_id)
+        before = await _rows(sid)
+        assert len(before) == 2
+        # the give-up of one road does not end the other road's ask (the same person, the same computer)
+        gone = await c.delete(f"/api/v2/desktop/computers/{sid}/chat-add/{direct_id}", headers=_person(OWNER))
+        assert (gone.status_code, gone.json()) == (200, {"deleted": False})
+        gone = await c.delete(f"/api/v2/desktop/computers/{sid}/direct/{chat_id}", headers=_person(OWNER))
+        assert (gone.status_code, gone.json()) == (200, {"deleted": False})
+        assert sorted(str(r[0]) for r in await _rows(sid)) == sorted([chat_id, direct_id]), "neither give-up of the wrong road took a row"
+        # a read of the other road's id is «not found» straight away — not a «ask again in a moment» that tells it exists, and no poll mark is put on it
+        first = await c.get(f"/api/v2/desktop/computers/{sid}/direct/{direct_id}", headers=_person(OWNER))  # the direct road's own look: it marks the direct row polled
+        assert first.status_code == 200 and first.json()["state"] == "delivered", first.text
+        for _ in range(2):
+            r = await _get(c, sid, direct_id)
+            assert r.status_code == 404 and r.json()["error"]["code"] == "chat_add_ask_not_found", r.text
+        assert all(r[4] is None for r in await _rows(sid))
+        polled = await _sql(fetch=f"SELECT command_id FROM desktop_direct_asks WHERE setup_id = '{sid}' AND polled_at IS NOT NULL")
+        assert [str(r[0]) for r in polled] == [direct_id], "only the direct road's own look marked a row"
+        # an answer put on the wrong road leaves the other road's row where it was
+        r = await _put(c, device, direct_id, _answer_env(sid, chat["idempotency_key"]))
+        assert r.status_code == 404 and r.json()["error"]["code"] == "chat_add_ask_not_found"
+        assert sorted(str(r[0]) for r in await _rows(sid)) == sorted([chat_id, direct_id])
+        # each road's own give-up still works
+        assert (await c.delete(f"/api/v2/desktop/computers/{sid}/chat-add/{chat_id}", headers=_person(OWNER))).status_code in (200, 204)
+        assert [str(r[0]) for r in await _rows(sid)] == [direct_id]

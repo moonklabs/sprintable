@@ -309,8 +309,8 @@ class DesktopFileRead(Base):
 
 
 class DesktopDirectAsk(Base):
-    """story 4993 (0495 · P2): one short-lived ASK for a same-network direct door. Who asked (`viewer_id`), which computer (`setup_id`) and the press's own key are written when the row is made; the computer's SEALED answer (`payload` =
-    {"envelope": …} — the server cannot open it: no address, no port, no ticket) is written once and is deleted the moment its person reads it, at `expires_at` (asked + 60 seconds: the door itself lives 20), with its command, and when its
+    """story 4993 (0495 · P2): one short-lived ASK for a same-network direct door (story 5227: and, in the same table, for a `chat_add` — told apart by the kind of its command). Who asked (`viewer_id`), which computer (`setup_id`) and the press's own key are written when the row is made; the computer's SEALED answer (`payload` =
+    {"envelope": …} — the server cannot open it: no address, no port, no ticket) is written once and is deleted the moment its person reads it, at `expires_at` (asked + 60 seconds for a direct door — the door itself lives 20 — and + 120 seconds for a `chat_add` ask, whose answer waits for the computer's own system window; story 5227), with its command, and when its
     computer is disconnected / its pairing person's account is closed / the organization's remote control is turned off. Nothing of it is kept in a log."""
 
     __tablename__ = "desktop_direct_asks"

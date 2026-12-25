@@ -85,6 +85,6 @@ async def delete_desktop_chat_add(
     """The person gives the ask up: the row goes now. Only the asker's own row — any other id deletes nothing, and says so the same way (`deleted: false`)."""
     await _person(db, auth, org_id, interactive=True)
     user_id = uuid.UUID(str(auth.user_id))
-    gone = await desktop_direct.finish_ask(db, user_id=user_id, setup_id=setup_id, command_id=command_id)
+    gone = await desktop_direct.finish_ask(db, user_id=user_id, setup_id=setup_id, command_id=command_id, road=desktop_direct.CHAT_ADD)
     await db.commit()
     return JSONResponse(status_code=200, content={"deleted": gone}, headers={"Cache-Control": "no-store"})
