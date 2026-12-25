@@ -111,11 +111,11 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
             <SidebarProvider className={cn('dashboard-shell-root h-svh', bar && BAR_DOCK)} style={bar ? FRAME_BAR : FRAME} open={!phone} data-topbar-hidden-phone={room ? undefined : ''} data-topbar-hidden={room ? undefined : ''}>
               <Tabs value={screen} onValueChange={(v) => { if (screens.some((s) => s.id === v)) setScreen(v); }} className={phone ? 'min-w-0 flex-1' : 'contents'}>
                 {/* story 5228: a wide window has the web shell's own icon bar and list column (the screens it can open, by the place the shell's table gives them) */}
-                {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} onSearch={searchable ? openSearch : undefined} /> : null}
+                {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} onSearch={searchable ? openSearch : undefined} meId={me.id} /> : null}
                 {/* the SAME element in both widths: a window that crosses the 1024 line keeps its panels mounted (an open room, its scroll, its draft) */}
                 <SidebarInset className={phone ? 'min-h-0 min-w-0' : 'relative min-w-0 overflow-hidden'}>{panels}</SidebarInset>
                 {/* story 5229: the menu stays under an open room too (before, the tab row went away inside a room on a phone, and the person had no way to the other screens) */}
-                {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={labelOf} /> : null}
+                {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={labelOf} meId={me.id} /> : null}
               </Tabs>
               {searchable ? <PairedSearch open={searchOpen} onOpenChange={setSearchOpen} projectId={me.project_id} projectName={me.project_name} kinds={kinds} onPick={(k) => setScreen(k === 'doc' ? 'docs' : 'stories')} /> : null}
               <KeyboardOpenWatcher />

@@ -42,12 +42,13 @@ describe('hidden CountBadge — the number reaches the accessible name (story #3
     expect(consumers.length).toBeGreaterThan(0);
   });
 
-  it('exactly the four places that hide their badge (the three icon overlays + the «전체» shortcut row) — a new one: add it here and read its wiring', () => {
+  it('exactly the five places that hide their badge (the three icon overlays + the «전체» shortcut row + the connected window\'s chats cell, story 5228) — a new one: add it here and read its wiring', () => {
     expect(consumers.map(({ file }) => file.replace(SRC_ROOT, '')).sort()).toEqual([
       'app/(authenticated)/more/page.tsx',
       'components/nav/mobile-tab-bar.tsx',
       'components/nav/notification-bell.tsx',
       'components/presence/team-presence-toggle.tsx',
+      'paired-chat/screen-bar.tsx',
     ]);
   });
 

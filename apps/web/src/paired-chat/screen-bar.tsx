@@ -1,6 +1,9 @@
 'use client';
 
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs';
+import { useTranslations } from 'next-intl';
+import { CountBadge } from '@/components/ds/count-badge';
+import { useChatUnreadTotal } from '@/hooks/use-chat-unread-total';
 import { PHONE_BAR_CELL, PHONE_BAR_FRAME, PHONE_BAR_ICON, phoneBarCellTone } from '@/components/nav/phone-bar';
 import { cn } from '@/lib/utils';
 import type { PairedScreen } from './screens';
@@ -13,8 +16,10 @@ import { menuScreens, navItemOf } from './screen-meta';
 //  · A wide window has no bar: it has the icon bar and the list column of the web shell (wide-menu.tsx, story 5228).
 // Two or more screens: with one there is nothing to choose, and a menu of one cell would only be furniture. The cells are the Tabs primitive's own: roving focus, arrow keys, aria-selected and the tab ↔ panel link are its.
 
-export function PairedScreenBar({ screens, active, label, labelOf }: { screens: readonly PairedScreen[]; /** the chosen screen */ active: string; label: string; labelOf: (screen: PairedScreen) => string }) {
+export function PairedScreenBar({ screens, active, label, labelOf, meId }: { /** who the window is (the unread number leaves out my own messages) */ meId: string; screens: readonly PairedScreen[]; /** the chosen screen */ active: string; label: string; labelOf: (screen: PairedScreen) => string }) {
   const cells = menuScreens(screens);
+  const t = useTranslations('mobileTabBar');
+  const unread = useChatUnreadTotal(meId); // story 5228: the chats' unread total (the same number, the same hook, as the web's phone bar) — one number, the chats cell only; the home has no badge here
   if (cells.length < 2) return null;
   return (
     <TabsPrimitive.List
@@ -27,8 +32,12 @@ export function PairedScreenBar({ screens, active, label, labelOf }: { screens: 
         const Icon = navItemOf(screen)!.icon;
         return (
           <TabsPrimitive.Tab key={screen.id} value={screen.id} className={cn(PHONE_BAR_CELL, phoneBarCellTone(screen.id === active))}>
-            <Icon className={PHONE_BAR_ICON} />
+            <span className="relative">
+              <Icon className={PHONE_BAR_ICON} />
+              {screen.id === 'chats' && unread > 0 ? <CountBadge count={unread} aria-hidden className="absolute -top-1 left-full ml-0.5" data-testid="paired-chat-unread" /> : null}
+            </span>
             {labelOf(screen)}
+            {screen.id === 'chats' && unread > 0 ? <span className="sr-only"> {unread > 99 ? t('chatUnreadSrCapped') : t('chatUnreadSr', { count: unread })}</span> : null}
           </TabsPrimitive.Tab>
         );
       })}

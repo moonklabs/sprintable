@@ -189,7 +189,7 @@ async def test_05_read_mark_and_block_answer_stay_in_the_bound_project_and_are_s
 async def test_06_every_other_conversation_route_still_refuses_a_gateway_session():
     s = await _scene(); w = s["w"]
     try:
-        for method, path in (("GET", "/api/v2/conversations/unread-count"), ("GET", "/api/v2/conversations/recent-outside-project"), ("POST", "/api/v2/conversations"),
+        for method, path in (("GET", "/api/v2/conversations/recent-outside-project"), ("POST", "/api/v2/conversations"),
                              ("PATCH", f"/api/v2/conversations/{s['r1']}/mute"), ("DELETE", f"/api/v2/conversations/{s['r1']}/messages/{s['m1']}"),
                              ("GET", f"/api/v2/conversations/{s['r1']}/messages/{s['m1']}/replies"), ("POST", f"/api/v2/conversations/{s['r1']}/participants")):
             r = await _call(w, s["tok"], method, path, json={})
@@ -265,7 +265,8 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
     # … + the doc writes of story 5228 AC7 (2: `POST /api/v2/docs` · `PATCH /api/v2/docs/{id}`; the reads of the same path stay one route each)
     # … + the two agent reads of story 5228 AC2 (2 distinct server routes: `GET /api/v2/team-members` · `GET /api/v2/team-members/{id}` · test_5228_gateway_agents_read_realdb.py)
     # … + `GET /api/v2/projects` (story 5228: the list of the projects a whole-organization pairing may read; one more distinct server route · the count is of distinct server routes, not of table rows · test_5228_gateway_projects_list_realdb.py)
-    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
+    # … + `GET /api/v2/conversations/unread-count` (story 5228 AC1: the chats' unread total, counted over the rooms of the binding only · test_5228_gateway_unread_count_realdb.py)
+    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
     assert _asked_by_the_app(table) == {("POST", "/api/v2/conversations/{conversation_id}/attachments")}
 
 
