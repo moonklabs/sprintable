@@ -46,6 +46,11 @@ class Road:
     ttl: timedelta
     interval: timedelta
     what: str  # «a direct connection to it» — the end of the one sentence a refusal says
+    command: str = ""  # story 5227 (④): the COMMAND word of the ask when it is not the envelope's own kind (`pair_attach` carries an `attach_ask` envelope); empty = the same word
+
+    @property
+    def command_kind(self) -> str:
+        return self.command or self.ask_kind
 
     def word(self, code: str) -> str:
         return code.replace("direct", self.name)
@@ -54,6 +59,8 @@ class Road:
 DIRECT = Road("direct", "direct_open", "direct_offer", "direct", timedelta(seconds=60), timedelta(seconds=1), "a direct connection to it")
 # the chat key's road: the answer waits up to two minutes (the computer's own system window may be open for a minute before it answers); a person asks once in five seconds (one Touch ID window at a time on the computer)
 CHAT_ADD = Road("chat_add", "chat_add", "chat_add_result", "chat_add", timedelta(seconds=120), timedelta(seconds=5), "the chat key to be added to it")
+# the attach road (story 5227 ④ · contract §15): the owner's phone asks the main computer to open an offer for a second one; the computer's answer waits up to two minutes (its invitation may take a minute); a person asks once in five seconds (the computer keeps its own pace per phone key on top)
+PAIR_ATTACH = Road("pair_attach", "attach_ask", "attach_result", "attach", timedelta(seconds=120), timedelta(seconds=5), "a second computer to be attached to it", command="pair_attach")
 
 DIRECT_TTL = DIRECT.ttl  # an answer waits this long to be read, from the ask: the computer's door lives 20 seconds — a later answer is a dead one
 PER_PERSON_INTERVAL = DIRECT.interval  # one ask a second per person
@@ -91,12 +98,17 @@ class OpenRequest(BaseModel):
             raise ValueError(str(exc)) from None
 
 
+class PairAttachRequest(OpenRequest):
+    """story 5227 (④): the same body for the attach road — only the kind of the sealed envelope differs"""
+    ROAD: ClassVar[Road] = PAIR_ATTACH
+
+
 class ChatAddRequest(OpenRequest):
     """story 5227 (⑥): the same body for the chat key's road — only the kind of the sealed envelope differs"""
     ROAD: ClassVar[Road] = CHAT_ADD
 
 
-_REQUESTS: dict[str, type[OpenRequest]] = {DIRECT.name: OpenRequest, CHAT_ADD.name: ChatAddRequest}
+_REQUESTS: dict[str, type[OpenRequest]] = {DIRECT.name: OpenRequest, CHAT_ADD.name: ChatAddRequest, PAIR_ATTACH.name: PairAttachRequest}
 
 
 def parse_ask(raw: bytes, road: Road = DIRECT) -> OpenRequest:
@@ -133,7 +145,7 @@ async def _first_of_the_press(db: AsyncSession, setup: DesktopSetup, key: str, u
     existing = (await db.execute(select(DesktopCommand).where(DesktopCommand.setup_id == setup.id, DesktopCommand.idempotency_key == key))).scalar_one_or_none()
     if existing is None:
         return None
-    if existing.kind != road.ask_kind:  # one press, one question: the same key for another kind is a mistake, not a repeat
+    if existing.kind != road.command_kind:  # one press, one question: the same key for another kind is a mistake, not a repeat
         raise DesktopRelayError(409, road.word("direct_key_reused"), "that press key was used for another kind of request")
     row = (await db.execute(select(DesktopDirectAsk).where(DesktopDirectAsk.command_id == existing.id, DesktopDirectAsk.viewer_id == user_id))).scalar_one_or_none()
     if row is None or row.expires_at <= _now():
@@ -181,16 +193,16 @@ async def create_ask(db: AsyncSession, *, member_id: uuid.UUID, user_id: uuid.UU
     again = await _first_of_the_press(db, setup, key, user_id, road)
     if again is not None:
         return again
-    last = (await db.execute(select(func.max(DesktopCommand.created_at)).where(DesktopCommand.kind == road.ask_kind, DesktopCommand.requested_by == member_id))).scalar_one()
+    last = (await db.execute(select(func.max(DesktopCommand.created_at)).where(DesktopCommand.kind == road.command_kind, DesktopCommand.requested_by == member_id))).scalar_one()
     if last is not None and now - last < road.interval:
         raise DesktopRelayError(429, road.word("direct_too_fast"), "wait a moment before asking again", detail={"retry_after": max(1, int(road.interval.total_seconds()))})
     waiting = (await db.execute(
         select(func.count()).select_from(DesktopDirectAsk).join(DesktopCommand, DesktopCommand.id == DesktopDirectAsk.command_id)
-        .where(DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.payload.is_(None), DesktopDirectAsk.expires_at > now, DesktopCommand.state.in_(OPEN_COMMAND_STATES), DesktopCommand.kind == road.ask_kind)
+        .where(DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.payload.is_(None), DesktopDirectAsk.expires_at > now, DesktopCommand.state.in_(OPEN_COMMAND_STATES), DesktopCommand.kind == road.command_kind)
     )).scalar_one()
     if waiting:
         raise DesktopRelayError(409, road.word("direct_busy"), "an ask of yours is still waiting")
-    cmd = await enqueue_command(db, setup=setup, kind=road.ask_kind, payload={"envelope": env}, idempotency_key=key, requested_by=member_id)
+    cmd = await enqueue_command(db, setup=setup, kind=road.command_kind, payload={"envelope": env}, idempotency_key=key, requested_by=member_id)
     expires_at = now + road.ttl
     db.add(DesktopDirectAsk(command_id=cmd.id, setup_id=setup.id, viewer_id=user_id, press_key=body.idempotency_key, expires_at=expires_at))
     await db.flush()
@@ -217,12 +229,17 @@ class Answer(BaseModel):
             raise ValueError(str(exc)) from None
 
 
+class PairAttachAnswer(Answer):
+    """story 5227 (④): the same body for the attach road — only the kind of the sealed envelope differs"""
+    ROAD: ClassVar[Road] = PAIR_ATTACH
+
+
 class ChatAddAnswer(Answer):
     """story 5227 (⑥): the same body for the chat key's road — only the kind of the sealed envelope differs"""
     ROAD: ClassVar[Road] = CHAT_ADD
 
 
-_ANSWERS: dict[str, type[Answer]] = {DIRECT.name: Answer, CHAT_ADD.name: ChatAddAnswer}
+_ANSWERS: dict[str, type[Answer]] = {DIRECT.name: Answer, CHAT_ADD.name: ChatAddAnswer, PAIR_ATTACH.name: PairAttachAnswer}
 
 
 def parse_answer(raw: bytes, road: Road = DIRECT) -> Answer:
@@ -244,7 +261,7 @@ async def write_answer(db: AsyncSession, setup: DesktopSetup, command_id: uuid.U
     env = answer.envelope
     # the ONE lock order of the files road: the command row first, then the ask row
     cmd = (await db.execute(
-        select(DesktopCommand).where(DesktopCommand.id == command_id, DesktopCommand.setup_id == setup.id, DesktopCommand.kind == road.ask_kind).with_for_update()
+        select(DesktopCommand).where(DesktopCommand.id == command_id, DesktopCommand.setup_id == setup.id, DesktopCommand.kind == road.command_kind).with_for_update()
     )).scalar_one_or_none()
     await purge_expired(db)
     if cmd is None:  # a command of the OTHER road (or none): its ask row is not looked at, not locked, not changed
@@ -286,7 +303,7 @@ async def read_answer(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
     now = _now()
     row = (await db.execute(
         select(DesktopDirectAsk).join(DesktopCommand, DesktopCommand.id == DesktopDirectAsk.command_id)
-        .where(DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id, DesktopCommand.kind == road.ask_kind)
+        .where(DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id, DesktopCommand.kind == road.command_kind)
     )).scalar_one_or_none()
     if row is None:  # (a row of the other road is «not found» here, before anything of it is read, polled-gap-judged or deleted)
         raise not_found
@@ -295,7 +312,7 @@ async def read_answer(db: AsyncSession, *, user_id: uuid.UUID, org_id: uuid.UUID
         raise not_found
     if row.polled_at is not None and now - row.polled_at < POLL_INTERVAL:  # before any lock: a tight poll costs the person a 429, not the computer's command row a queue
         raise DesktopRelayError(429, road.word("direct_polled_too_fast"), "ask again in a moment", detail={"retry_after": 1})
-    cmd = (await db.execute(select(DesktopCommand).where(DesktopCommand.id == command_id, DesktopCommand.setup_id == setup_id, DesktopCommand.kind == road.ask_kind).with_for_update())).scalar_one_or_none()
+    cmd = (await db.execute(select(DesktopCommand).where(DesktopCommand.id == command_id, DesktopCommand.setup_id == setup_id, DesktopCommand.kind == road.command_kind).with_for_update())).scalar_one_or_none()
     setup = (await db.execute(select(DesktopSetup).where(DesktopSetup.id == setup_id, DesktopSetup.org_id == org_id))).scalar_one_or_none()
     if cmd is None or setup is None:
         raise not_found
@@ -336,7 +353,7 @@ async def finish_ask(db: AsyncSession, *, user_id: uuid.UUID, setup_id: uuid.UUI
     gone = (await db.execute(
         delete(DesktopDirectAsk).where(
             DesktopDirectAsk.command_id == command_id, DesktopDirectAsk.viewer_id == user_id, DesktopDirectAsk.setup_id == setup_id,
-            DesktopDirectAsk.command_id.in_(select(DesktopCommand.id).where(DesktopCommand.id == command_id, DesktopCommand.kind == road.ask_kind)),  # only this road's own row
+            DesktopDirectAsk.command_id.in_(select(DesktopCommand.id).where(DesktopCommand.id == command_id, DesktopCommand.kind == road.command_kind)),  # only this road's own row
         ).returning(DesktopDirectAsk.command_id)
     )).scalar_one_or_none()
     return gone is not None

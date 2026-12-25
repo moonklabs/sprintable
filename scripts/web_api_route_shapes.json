@@ -1040,6 +1040,21 @@
 "kind": "unknown"
 },
 {
+"method": "POST",
+"path": "/api/v2/desktop/computers/{}/pair-attach",
+"kind": "unknown"
+},
+{
+"method": "DELETE",
+"path": "/api/v2/desktop/computers/{}/pair-attach/{}",
+"kind": "unknown"
+},
+{
+"method": "GET",
+"path": "/api/v2/desktop/computers/{}/pair-attach/{}",
+"kind": "unknown"
+},
+{
 "method": "GET",
 "path": "/api/v2/desktop/computers/{}/records",
 "kind": "unknown"
@@ -1167,6 +1182,11 @@
 {
 "method": "PUT",
 "path": "/api/v2/desktop/relay/files/{}/chunks/{}",
+"kind": "unknown"
+},
+{
+"method": "PUT",
+"path": "/api/v2/desktop/relay/pair-attach/{}",
 "kind": "unknown"
 },
 {

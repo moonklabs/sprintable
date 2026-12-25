@@ -41,6 +41,7 @@ _KNOWN = {
     "app/routers/desktop_relay.py::put_direct_count",
     "app/routers/desktop_relay.py::put_direct",
     "app/routers/desktop_relay.py::put_chat_add",
+    "app/routers/desktop_relay.py::put_pair_attach",  # story 5227 (④): the device token's own ask row, as the chat key's
     "app/routers/desktop_relay.py::put_files",
     # story 4988 — the same device token: ONE chunk of its SEALED answer to a DOWNLOAD (the row is that device's own: command id + the token's setup id; in order, a few ahead of the phone at most; the server cannot open the envelope; the PERSON's route judges the project)
     "app/routers/desktop_relay.py::put_files_chunk",

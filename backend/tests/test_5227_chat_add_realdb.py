@@ -97,7 +97,7 @@ def test_s01_the_word_is_a_command_kind_with_one_payload_schema_two_envelope_kin
     # the migration's own list is the code's list (a test holds them together — 0495 · 0500 do the same)
     src = (Path(__file__).resolve().parent.parent / "alembic" / "versions" / "0525_chat_add.py").read_text(encoding="utf-8")
     old = ast.literal_eval(re.search(r"^_OLD = (\(.*\))$", src, re.M).group(1))
-    assert old + ("chat_add",) == COMMAND_KINDS, "the CHECK the migration makes is the list the code has"
+    assert old + ("chat_add",) + ("pair_attach",) == COMMAND_KINDS, "the CHECK 0525 made, plus the one word 0529 added after it, is the list the code has"
     assert validate_payload("chat_add", {"envelope": {}}).model_dump() == {"envelope": {}}
     for extra in ({"envelope": {}, "signed": "x"}, {"envelope": {}, "chat_pub": "x"}, {"envelope": {}, "label": "x"}, {}, {"envelope": "not a dict"}):
         with pytest.raises(DesktopRelayError) as exc:
