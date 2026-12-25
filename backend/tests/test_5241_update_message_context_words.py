@@ -169,8 +169,21 @@ def test_no_write_of_an_mcp_tool_lands_on_a_body_that_refuses_the_clients_contex
             for m in r.methods & {"POST", "PUT", "PATCH"}:
                 bodies[(m, _norm(r.path))] = (ann.__name__, set(ann.model_fields), ann.model_config.get("extra"))
     paths = _mcp_write_paths()
-    assert len(paths) > 70 and any("retro" in f for f, _, _ in paths) and any(f.endswith("chat.py") and p.endswith("/messages/{args.message_id}") for f, _, p in paths)  # (the scan sees the tools' lines — a rename of the call shape would make the check below vacuous)
+    # each KIND of write the scan reads must be seen on its own (a count alone passes while one regex is broken): `client.post / patch` · `client.request("…", …)` · `upload_attachments(…)`
+    for kind in (
+        ("tools/chat.py", "PATCH", "/api/v2/conversations/{args.conversation_id}/messages/{args.message_id}"),
+        ("tools/retro.py", "POST", "/api/v2/retros/{args.session_id}/actions"),
+        ("tools/retro.py", "PATCH", "/api/v2/retros/{args.session_id}/phase"),
+        ("tools/retro.py", "POST", "/api/v2/retros/{args.session_id}/items"),
+        ("tools/stories.py", "POST", "/api/v2/stories/{args.story_id}/attachments"),
+        ("tools/docs.py", "POST", "/api/v2/docs/{args.doc_id}/attachments"),
+        ("tools/chat.py", "POST", "/api/v2/conversations/{args.conversation_id}/attachments"),
+    ):
+        assert kind in paths, kind
+    assert len(paths) > 70
     seen = [(f, m, p) for f, m, p in paths if (m, _norm(p)) in bodies]
     assert len(seen) > 30  # (…and most of those paths are found among the routes)
+    for f, m, p in (kind for kind in paths if kind[0] == "tools/retro.py" and kind[2].endswith(("/actions", "/phase", "/items"))):
+        assert (f, m, p) in seen, (f, m, p)  # (the three retro writes that carry a body resolve to a route — a renamed route must not drop them from the check)
     refused = [(f, m, p, bodies[(m, _norm(p))][0]) for f, m, p in seen if bodies[(m, _norm(p))][2] == "forbid" and not _client_context_words() <= bodies[(m, _norm(p))][1]]
     assert refused == [], f"these MCP writes meet a body that refuses the client's project_id / org_id / created_by: {refused}"
