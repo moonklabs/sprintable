@@ -17,11 +17,11 @@ vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
 
 // jsdom has no layout, so a real drag cannot be made: the context is replaced by one that hands its `onDragEnd` over, and the test drops by calling it with the event the library would send (the cards and columns stay the real ones)
-interface Captured { onDragEnd?: (e: { active: { id: string }; over: { id: string } | null }) => void }
+interface Captured { onDragEnd?: (e: { active: { id: string }; over: { id: string } | null }) => void; sensors?: { sensor: unknown; options?: { activationConstraint?: { delay?: number; tolerance?: number } } }[] }
 const captured: Captured = {};
 vi.mock('@dnd-kit/core', async (orig) => {
   const actual = await orig<typeof import('@dnd-kit/core')>();
-  return { ...actual, DndContext: (props: { children: ReactNode; onDragEnd: Captured['onDragEnd'] }) => { captured.onDragEnd = props.onDragEnd; return <>{props.children}</>; } };
+  return { ...actual, DndContext: (props: { children: ReactNode; onDragEnd: Captured['onDragEnd']; sensors: Captured['sensors'] }) => { captured.onDragEnd = props.onDragEnd; captured.sensors = props.sensors; return <>{props.children}</>; } };
 });
 
 import { ToastProvider } from '@/components/ui/toast';
@@ -144,6 +144,13 @@ describe('the board view of the stories screen', () => {
     await drop(S(1), 'done');
     expect(inColumn('backlog')).toEqual(['11첫 스토리']); expect(inColumn('done')).toEqual(['14끝난 스토리']);
     expect(q('paired-stories-said')?.textContent).toBe(ko.chats.chatOnlyStoryStatusForbidden);
+  });
+
+  it('⭐ a drag needs a HELD press (a plain press opens, a moving finger scrolls): the pointer sensor carries a hold and a tolerance', async () => {
+    await show(); await toBoard();
+    const pointer = captured.sensors!.find((x) => x.options?.activationConstraint);
+    expect(pointer?.options?.activationConstraint?.delay).toBeGreaterThanOrEqual(200);
+    expect(pointer?.options?.activationConstraint?.tolerance).toBeGreaterThan(0);
   });
 
   it('a drop on its own column, on nothing, or on a place that is no status writes nothing', async () => {
