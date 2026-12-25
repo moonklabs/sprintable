@@ -27,7 +27,7 @@ CELLS_READ = ("query", "response_kind")
 CELLS_WRITE = ("response_kind", "idempotency")
 
 # the approved shape of the table: changing the allowed groups or the set of rows is a reviewed change to THIS file as well as to the JSON
-APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me', 'projects', 'team-members']
+APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me', 'projects', 'team-members', 'agents']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
     ('GET', '/api/conversations/unread-count'),   # story 5228 AC1
@@ -51,6 +51,9 @@ APPROVED_ROWS = {
     ('GET', '/api/team-members'),  # story 5228 AC2: the two agent READS (see AGENT_READ_ROWS)
 
     ('GET', '/api/team-members/{id}'),
+    ('GET', '/api/agents/{id}/api-key'),          # story 5236 P2: the three KEY rows (see AGENT_KEY_ROWS)
+    ('POST', '/api/agents/{id}/api-key'),
+    ('DELETE', '/api/agents/{id}/api-key/{keyId}'),
     ('GET', '/api/stories'),
     ('GET', '/api/stories/backlog'),
     ('GET', '/api/stories/{id}'),
@@ -281,10 +284,11 @@ def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
     words = set(c["forbidden_path_words"])
     for r in c["allow"]:
         segs = set(r["path"].split("/"))
-        assert not (segs & words), f'{r["method"]} {r["path"]} carries a forbidden word {sorted(segs & words)}'
-        assert r["method"] != "DELETE", f'{r["path"]}: v1 carries no delete'
+        key_row = (r["method"], r["path"]) in AGENT_KEY_ROWS  # story 5236 P2: the ONE exception — a key row of the agents group (the word `agents` and the one delete)
+        assert not (segs & words) or (key_row and segs & words == {"agents"}), f'{r["method"]} {r["path"]} carries a forbidden word {sorted(segs & words)}'
+        assert r["method"] != "DELETE" or (r["method"], r["path"]) == ("DELETE", "/api/agents/{id}/api-key/{keyId}"), f'{r["path"]}: v1 carries no delete (but the one key row of story 5236)'
     inv = _inventory()
-    for g in ("gates", "organizations", "agents", "invites", "remote-devices", "push", "webhooks", "integrations", "v1", "auth", "desktop"):
+    for g in ("gates", "organizations", "invites", "remote-devices", "push", "webhooks", "integrations", "v1", "auth", "desktop"):
         if any(_group(p) == g for _m, p in inv):
             assert g in c["excluded_groups"], f"{g} routes exist and must be an excluded group"
     # inside the allowed groups: the routes that open a gate or a share or reorder stay named exclusions
@@ -302,6 +306,9 @@ def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
 # the group (a key · a write · a person's row) is a named exclusion with its reason, and the whole `agents` group (keys · settings · the connection steps · the commands of its computer) stays an excluded group; story 5236 decides
 # if and how keys and settings are ever opened to a connected computer.
 AGENT_READ_ROWS = {("GET", "/api/team-members"), ("GET", "/api/team-members/{id}")}
+# story 5236 P2 (PO 12-25): the ONLY rows of the `agents` group — an agent's KEYS, from a connected computer, as a two-round request the owner's PHONE must say yes to (services/gateway_secret_op.py); everything else of the group
+# (settings · the connection steps · the commands of the agent's computer) is a named exclusion with its reason.
+AGENT_KEY_ROWS = {("GET", "/api/agents/{id}/api-key"), ("POST", "/api/agents/{id}/api-key"), ("DELETE", "/api/agents/{id}/api-key/{keyId}")}
 AGENT_GROUPS = ("team-members",)
 
 
@@ -313,7 +320,7 @@ def test_the_team_members_group_carries_exactly_the_two_agent_reads_and_names_ev
     assert all(m == "GET" for m, _p in in_groups), "an agent row is a read"
     for g in AGENT_GROUPS:
         assert g in c["allowed_groups"] and g not in c["excluded_groups"], g
-    assert "agents" in c["excluded_groups"] and not any(_group(r["path"]) == "agents" for r in c["allow"]), "the agents group stays out whole: no row, an excluded group"
+    assert "agents" not in c["excluded_groups"] and "agents" in c["allowed_groups"], "the agents group is allowed ONLY for its three key rows (see the test below)"
     inv = _inventory()
     excl = {(r["method"], r["path"]): r for r in c["excluded_routes"]}
     for m, p in sorted(inv):
@@ -330,6 +337,29 @@ def test_the_team_members_group_carries_exactly_the_two_agent_reads_and_names_ev
     assert "ONE narrow exception" in norm and "story 5236" in norm, "the normative text names the exception and where keys and settings are decided"
 
 
+def test_the_secret_bearing_rows_are_exactly_the_agent_key_rows_and_every_other_agents_route_is_a_named_exclusion():
+    """story 5236 P2 (T23a): the `agents` group carries three rows — the key list, the make, the end of ONE key — and nothing else; a fourth row (a setting, a plural key route, a command of the agent's computer) is RED here.
+    The group's other routes are exclusions that say why; the two key writes are only the two-round request (a body that may carry `request_handle` and nothing a caller could widen with); the one DELETE carries ONLY `request_handle`."""
+    c = _load()
+    in_group = {(r["method"], r["path"]) for r in c["allow"] if _group(r["path"]) == "agents"}
+    assert in_group == AGENT_KEY_ROWS, f"a row in the agents group outside the three key rows: +{sorted(in_group - AGENT_KEY_ROWS)} -{sorted(AGENT_KEY_ROWS - in_group)}"
+    by = {(r["method"], r["path"]): r for r in c["allow"]}
+    assert all(by[k]["active"] for k in AGENT_KEY_ROWS)
+    make = by[("POST", "/api/agents/{id}/api-key")]
+    assert make["body"]["model"] == "app.schemas.api_key:CreateApiKeyRequest" and sorted(make["body"]["allowed"]) == ["expires_at", "request_handle", "scope"] and make["body"]["scope_bound"] == [], "the make carries the shown scope and expiry and the handle, no more"
+    end = by[("DELETE", "/api/agents/{id}/api-key/{keyId}")]
+    assert end["query"] == ["request_handle"] and end["query_bound"] == [] and end["body"]["allowed"] == [] and end["body_cap_bytes"] == 0, "the end of a key carries the handle in the query and no body"
+    assert by[("GET", "/api/agents/{id}/api-key")]["kind"] == "read"
+    inv = _inventory()
+    excl = {(r["method"], r["path"]): r for r in c["excluded_routes"]}
+    for m, p in sorted(inv):
+        if _group(p) == "agents" and (m, p) not in AGENT_KEY_ROWS:
+            assert (m, p) in excl, f"{m} {p}: a route of the agents group must be a named exclusion"
+            assert isinstance(excl[(m, p)].get("reason"), str) and len(excl[(m, p)]["reason"]) >= 40, f"{m} {p}: the exclusion needs its reason"
+    norm = " ".join(c["normative"])
+    assert "SECOND narrow exception" in norm and "TWO-ROUND" in norm and "PHONE" in norm, "the normative text names the exception and the phone's yes"
+
+
 def test_the_ten_agent_cells_of_the_contract_are_the_ten_the_server_builds():
     """PO check 2 (12-25): the note and the server's list are one list — a cell added on either side is RED here; the server test (test_5228_gateway_agents_read_realdb.py test_03) holds the answer to the same list."""
     c = _load()
@@ -340,6 +370,11 @@ def test_the_ten_agent_cells_of_the_contract_are_the_ten_the_server_builds():
     assert len(GATEWAY_AGENT_FIELDS) == 10
     banned = {"agent_config", "user_id", "created_by", "org_id", "project_id", "email", "device_name", "desktop_setup_id", "active_story", "webhook_url", "api_key"}
     assert not banned & set(GATEWAY_AGENT_FIELDS)
+
+
+def _shape(path: str) -> str:
+    """a path template with its parameter NAMES taken out (`{id}` · `{agent_id}` · `{keyId}` are the same place): the web port and the server name the same segment differently (story 5236: web `{id}` · server `{agent_id}`)"""
+    return re.sub(r"\{[^}]+\}", "{}", path)
 
 
 def _backend_route(app, method: str, path: str):
@@ -414,7 +449,7 @@ def test_every_body_field_of_a_write_row_is_classified_against_the_real_model(ba
         else:
             names = {p.name for p in route.dependant.body_params}
             assert names == allowed, f'{r["method"]} {r["path"]}: the server takes body fields {sorted(names)}, the file allows {sorted(allowed)}'
-    assert seen_models >= 5 and seen_zod == 3
+    assert seen_models >= 6 and seen_zod == 3
 
 
 def test_the_fields_that_would_widen_the_baseline_stay_rejected():
@@ -442,7 +477,8 @@ def test_the_fields_that_would_widen_the_baseline_stay_rejected():
     # (a message is the one that is longer: four data frames of the relay instead of one — story 5215; the server's own limit of a message is 128 KiB)
     # (story 5228 AC7: the two doc writes carry the same four records — 11.5% of the organization's documents are over one record, 1.1% over four, measured 12-23; the editor refuses the rest before it sends)
     assert {k: v for k, v in ((f'{r["method"]} {r["path"]}', r["body_cap_bytes"]) for r in c["allow"] if r["kind"] == "write") if v != 16358} == {
-        "POST /api/conversations/{conversation_id}/messages": 4 * 16358, "POST /api/docs": 4 * 16358, "PATCH /api/docs/{id}": 4 * 16358}
+        "POST /api/conversations/{conversation_id}/messages": 4 * 16358, "POST /api/docs": 4 * 16358, "PATCH /api/docs/{id}": 4 * 16358,
+        "DELETE /api/agents/{id}/api-key/{keyId}": 0}  # story 5236: the one write with no body at all
     from app.models.conversation import MESSAGE_CONTENT_MAX_BYTES
     assert 4 * 16358 < MESSAGE_CONTENT_MAX_BYTES
 
@@ -530,6 +566,8 @@ ACTIVE_ROWS = {
     ("GET", "/api/team-members"), ("GET", "/api/team-members/{id}"),
     # story 5228 (AC1): the chats' unread total — the server counts only the rooms of the binding (test_5228_gateway_unread_count_realdb.py)
     ("GET", "/api/conversations/unread-count"),
+    # story 5236 (P2): an agent's keys from a connected computer — the list, the make, the end of one key; the two writes only as a two-round request the owner's phone says yes to (test_5236_gateway_agent_keys_realdb.py)
+    ("GET", "/api/agents/{id}/api-key"), ("POST", "/api/agents/{id}/api-key"), ("DELETE", "/api/agents/{id}/api-key/{keyId}"),
 }
 # story 5215: the one row whose bound key may be absent, and only for a binding of the whole organization (which has no project to name)
 OMITTABLE_WHOLE_ORG = {("GET", "/api/conversations"): ["project_id"]}
@@ -735,7 +773,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         assert not (set(q) & set(rejected)), f"{where}: a key is both carried and rejected"
         assert all(isinstance(v, str) and len(v) >= 20 for v in rejected.values()), f"{where}: a rejected key needs its reason"
         if r["kind"] == "read":  # a write row's backend_path is the one the body test already holds to the real model (its handlers also use zod and proxyToFastapiWithParams)
-            assert r["backend_path"] == _expected_backend_path(r), f"{where}: backend_path is not what the web handler proxies to (or the first data hop of the hops contract)"
+            assert _shape(r["backend_path"]) == _shape(_expected_backend_path(r)), f"{where}: backend_path is not what the web handler proxies to (or the first data hop of the hops contract)"  # the server's own parameter names stand in `backend_path` (story 5236: web `{id}` · server `{agent_id}`)
         route = _backend_route(backend_app, r["method"], r["backend_path"])
         assert route is not None, f'{where}: {r["backend_path"]} is not a server route'
         declared = {p.alias for p in get_flat_dependant(route.dependant).query_params}  # the route's own and its dependencies' parameters
@@ -743,12 +781,13 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1 + 2 + 1, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me`, the project list, the two agent reads and the unread total have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1 + 2 + 1 + 3, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me`, the project list, the two agent reads and the unread total have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
     assert sorted(lst["query"]) == ["limit", "offset", "project_id"]
-    assert all(r["query"] == [] and r["query_bound"] == [] for r in c["allow"] if r["kind"] == "write"), "a write row carries no query key in v1 (a caller-chosen project is not carried)"
+    assert all(r["query"] == [] and r["query_bound"] == [] for r in c["allow"] if r["kind"] == "write" and r["method"] != "DELETE"), "a write row carries no query key in v1 (a caller-chosen project is not carried)"
+    assert [(r["method"], r["path"], r["query"]) for r in c["allow"] if r["kind"] == "write" and r["method"] == "DELETE"] == [("DELETE", "/api/agents/{id}/api-key/{keyId}", ["request_handle"])], "the one delete carries the handle of the owner's yes and nothing else"
     assert all(r["active"] is ((r["method"], r["path"]) in ACTIVE_ROWS) for r in c["allow"]), "only the rows with every cell are on"
 
 
@@ -927,4 +966,4 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
         else:
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
-    assert seen == {"envelope": 25, "proxy_json": 12, "event_stream": 1}, seen  # 12 = eight conversation reads (story 5228 AC1: + the unread total) + three conversation writes + the doc PATCH · was 11 = seven conversation reads + three conversation writes + the doc PATCH · 25 = the 23 before + the two agent reads (story 5228 AC2)
+    assert seen == {"envelope": 28, "proxy_json": 12, "event_stream": 1}, seen  # 12 = eight conversation reads (story 5228 AC1: + the unread total) + three conversation writes + the doc PATCH · was 11 = seven conversation reads + three conversation writes + the doc PATCH · 25 = the 23 before + the two agent reads (story 5228 AC2)

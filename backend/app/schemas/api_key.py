@@ -89,6 +89,8 @@ class CreateApiKeyRequest(BaseModel):
     # 어떤 호출자든 반드시 명시(값 있으면 그 시각, null이면 명시적 무만료)해야 한다 — 값
     # 자체는 여전히 nullable(무만료 표현), 필드 생략만 422로 거부.
     expires_at: OffsetDatetime | None
+    # story 5236: the retry of a connected computer (a gateway session) names the request the owner's phone said yes to; a person's own call carries none and the server ignores one
+    request_handle: str | None = Field(default=None)     # (its form is judged on the gateway branch only: a person's call never reads it, and a wrong form there is no new refusal)
 
     @field_validator("scope")
     @classmethod
