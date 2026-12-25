@@ -725,9 +725,11 @@ def test_15_the_command_words_of_the_code_and_the_migration_are_the_same():
         spec.loader.exec_module(mod)
         return mod
 
-    m0500 = _load("m0500", "0500_capability_set.py")  # story 5025 (C1): the LATEST one that changed the CHECK (`capability_set`)
-    assert tuple(m0500._NEW) == tuple(COMMAND_KINDS) and "capability_set" in COMMAND_KINDS and "file_list" in COMMAND_KINDS and "file_read" in COMMAND_KINDS and "file_download" in COMMAND_KINDS and "direct_open" in COMMAND_KINDS
-    assert tuple(m0500._OLD) + ("capability_set",) == tuple(COMMAND_KINDS), "0500 adds exactly one word to what 0495 left"
+    m0525 = _load("m0525", "0525_chat_add.py")  # story 5227 (⑥): the LATEST one that changed the CHECK (`chat_add`)
+    assert tuple(m0525._NEW) == tuple(COMMAND_KINDS) and "chat_add" in COMMAND_KINDS and "capability_set" in COMMAND_KINDS and "file_list" in COMMAND_KINDS and "file_read" in COMMAND_KINDS and "file_download" in COMMAND_KINDS and "direct_open" in COMMAND_KINDS
+    assert tuple(m0525._OLD) + ("chat_add",) == tuple(COMMAND_KINDS), "0525 adds exactly one word to what 0500 left"
+    m0500 = _load("m0500", "0500_capability_set.py")  # story 5025 (C1): the one before (`capability_set`)
+    assert tuple(m0500._NEW) == tuple(m0525._OLD) and tuple(m0500._OLD) + ("capability_set",) == tuple(m0500._NEW), "0500 adds exactly one word to what 0495 left, and 0525 starts where 0500 ended"
     m0495 = _load("m0495", "0495_desktop_direct_open.py")
     assert tuple(m0495._NEW) == tuple(m0500._OLD) and tuple(m0495._OLD) + ("direct_open",) == tuple(m0495._NEW), "0495 adds exactly one word to what 0492 left, and 0500 starts where 0495 ended"
     mod = _load("m0492", "0492_desktop_file_download.py")
