@@ -330,5 +330,35 @@ def test_13_a_persons_call_never_reads_the_handle_and_a_wrong_form_there_is_no_n
     assert not q.field_info.metadata, "no pattern, no length: the person's route has no new 422"
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "app" / "routers" / "api_keys.py").read_text()
-    person = src.split("await assert_agent_owner_mutable(agent_id, session, org_id, uuid.UUID(auth.user_id))")[1].split("@router")[0]
-    assert "request_handle" not in person, "the person's own path never reads the field"
+    lines = [ln.strip() for ln in src.splitlines() if "request_handle" in ln]
+    assert len(lines) == 3 and all(("Query(default=None)" in ln) or ("gateway_agent_keys." in ln) or ("request_handle=body.request_handle" in ln) for ln in lines), lines   # the declaration and the two calls of the gateway branch — nothing a person's path reads
+    after_branch = src.split("return await gateway_agent_keys.revoke_key(")[1].split("\n", 1)[1].split("@router")[0]   # (the lines after the call of the gateway branch)
+    assert "request_handle" not in after_branch, "the person's own end of a key never reads the field"
+
+
+async def test_14_a_key_another_request_ended_since_the_look_is_no_key_to_end_and_the_yes_comes_back(monkeypatch):
+    """codex round 2: the end is a compare-and-set on «still live» — a concurrent end (here: the look is made to see a live key that is already ended) is a 404 that gives the approval back and leaves the end time alone"""
+    from types import SimpleNamespace
+
+    sc = await _scene(); w = sc["w"]
+    try:
+        key = await _make_key(sc, sc["a_p"])
+        tok = _token(sc["me"], sc["b"])
+        url = f"{_keys_url(sc['a_p'])}/{key.id}"
+        r = await _call(w, tok, "DELETE", url)
+        handle = r.json()["error"]["request_handle"]
+        assert await _approve(sc, await _row(sc, handle)) is True
+        await w.sql("UPDATE agent_api_keys SET revoked_at = now() - interval '1 hour' WHERE id = :i", i=key.id)
+        before = (await w.sql("SELECT revoked_at FROM agent_api_keys WHERE id = :i", i=key.id)).scalar_one()
+        stale = SimpleNamespace(id=key.id, team_member_id=sc["a_p"], revoked_at=None, key_prefix=key.key_prefix)
+
+        async def _look(self, key_id):
+            return stale
+
+        monkeypatch.setattr(ApiKeyRepository, "get", _look)
+        late = await _call(w, tok, "DELETE", f"{url}?request_handle={handle}")
+        assert late.status_code == 404, late.text[:300]
+        assert (await _row(sc, handle)).consumed_at is None, "the yes was given back"
+        assert (await w.sql("SELECT revoked_at FROM agent_api_keys WHERE id = :i", i=key.id)).scalar_one() == before, "the end time is not written over"
+    finally:
+        await _close(sc["engine"], w)

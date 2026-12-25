@@ -11,13 +11,15 @@ before that transaction commits, and a failure anywhere gives the approval back.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, Response
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.auth import GatewayAuth
 from app.dependencies.ownership import assert_agent_owner, assert_agent_owner_mutable
+from app.models.api_key import ApiKey
 from app.repositories.api_key import ApiKeyRepository
 from app.schemas.api_key import ApiKeyCreatedResponse, ApiKeyResponse
 from app.services import gateway_secret_op as gso
@@ -113,7 +115,9 @@ async def revoke_key(
         await gso.spend_approval(db, auth, org_id=org_id, request_handle=request_handle, op=gso.OP_REVOKE, agent_id=agent_id, key_id=key_id)
     except gso.SecretOpError as e:
         raise _word(e) from None
-    if await repo.revoke(key_id) is None:
-        raise HTTPException(status_code=404, detail="API key not found")
+    # the end is a compare-and-set on «still live»: a key another request ended since the look above is no key to end — the 404 rolls the transaction back, so the approval is given back and its end time is not written over (codex round 2)
+    ended = (await db.execute(update(ApiKey).where(ApiKey.id == key_id, ApiKey.team_member_id == agent_id, ApiKey.revoked_at.is_(None)).values(revoked_at=datetime.now(timezone.utc)).returning(ApiKey.id))).first()
+    if ended is None:
+        raise HTTPException(status_code=404, detail="API key not found for this agent")
     await _result(db, request_handle, key_id=key_id, key_prefix=key.key_prefix, keys_ended=1)
     return {"ok": True}
