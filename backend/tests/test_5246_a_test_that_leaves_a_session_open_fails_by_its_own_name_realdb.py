@@ -260,3 +260,19 @@ def test_a_test_that_holds_a_transaction_on_purpose_is_still_left_out_by_name():
                 next(gen)
     finally:
         conn.close()
+
+
+def test_when_the_identity_of_a_holder_cannot_be_looked_up_the_guard_says_nothing_and_ends_nothing(monkeypatch):
+    conn = _hold_a_session("SELECT 'story5246_unsure_whose'")
+    try:
+        def broken(*_a, **_k):
+            raise RuntimeError("pg_stat_activity could not be read")
+
+        monkeypatch.setattr(c, "_session_identities", broken)
+        gen = _run_the_autouse_guard("tests/test_unsure_whose.py::test_unsure_whose")
+        with pytest.raises(StopIteration):
+            next(gen)
+        assert c._IDLE_TX_SEEN == []
+        conn.cursor().execute("SELECT 1")  # not ended
+    finally:
+        conn.close()

@@ -889,7 +889,7 @@ def _idle_tx_rows(engine) -> list[tuple]:
     with engine.connect() as conn:
         return conn.execute(text(
             "SELECT pid, COALESCE(application_name, ''), state, xact_start::text, now() - state_change, left(regexp_replace(query, '\\s+', ' ', 'g'), 200) "
-            "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%' ORDER BY pid"
+            "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND state LIKE 'idle in transaction%' ORDER BY pid"
         )).all()
 
 
@@ -929,8 +929,8 @@ def note_idle_in_transaction_after_test(url: str, nodeid: str, second_look_s: fl
         return None
     try:  # a session the database already had when the run began is not a test's (story 5246) — looked at by identity (pid + connection start)
         older = {pid for pid, started in _session_identities(engine, [r[0] for r in rows]) if (pid, started) in _IDLE_TX_BASELINE["sessions"]}
-    except Exception:  # noqa: BLE001
-        older = set()
+    except Exception:  # noqa: BLE001 — cannot tell whose the session is: say nothing, fail nothing, end nothing (it is looked at again after the next test)
+        return None
     rows = [r for r in rows if r[0] not in older]
     if not rows:
         return None
