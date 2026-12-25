@@ -5,6 +5,7 @@ import ChatsLayout from '@/app/(authenticated)/chats/layout';
 import ChatsPage from '@/app/(authenticated)/chats/page';
 import ConversationPage from '@/app/(authenticated)/chats/[conversation_id]/page';
 import { TopBar } from '@/components/nav/top-bar';
+import { PairedAgents } from './agents-screen';
 import { PairedDocs } from './docs-screen';
 import { PairedStories } from './stories-screen';
 import type { PairedMe } from './app';
@@ -37,4 +38,6 @@ export const PAIRED_SCREENS: readonly PairedScreen[] = [
   },
   { id: 'docs', nav: 'docs', render: ({ me }) => <PairedDocs projectId={me.project_id} projectName={me.project_name} /> },
   { id: 'stories', nav: 'board', render: ({ me }) => <PairedStories projectId={me.project_id} projectName={me.project_name} /> },
+  // story 5228 (AC2): the agents of the pairing, read only (a list · one agent) — what they are called and whether they are connected; their settings and keys stay on the main computer
+  { id: 'agents', nav: 'org-workforce', render: () => <PairedAgents /> },
 ];

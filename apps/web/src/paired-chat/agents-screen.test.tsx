@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+//
+// story 5228 (AC2) — the AGENTS screen of a second computer / a phone (`PairedAgents`): the list the main computer gives (ten cells an agent), one press opens one agent. It only READS, every request is a row of the allow
+// table (contracts/wp-gateway-allow-v1.json, read here as the judge), and there is no button to change, recruit, retire or give a key — a line says those stay on the main computer.
+import fs from 'node:fs';
+import path from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ko from '../../messages/ko.json';
+import en from '../../messages/en.json';
+
+vi.mock('next/navigation', () => import('./shims/navigation'));
+vi.mock('next/link', () => import('./shims/link'));
+vi.mock('next/image', () => import('./shims/image'));
+
+import { ToastProvider } from '@/components/ui/toast';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import { asAgent, PairedAgents } from './agents-screen';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Row { method: string; path: string; query: string[]; active: boolean }
+const table = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[]; app_rows: Row[]; agent_cells: string[] };
+const carried = (method: string, url: string): boolean => {
+  const u = new URL(url, 'http://x');
+  return [...table.allow, ...table.app_rows].some((r) => r.active && r.method === method && new RegExp(`^${r.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(u.pathname) && [...u.searchParams.keys()].every((k) => r.query.includes(k)));
+};
+
+const A1 = '44444444-4444-4444-8444-444444444441';
+const A2 = '44444444-4444-4444-8444-444444444442';
+const A3 = '44444444-4444-4444-8444-444444444443';
+const cell = (id: string, over: Record<string, unknown> = {}) => ({ id, name: '에이전트', type: 'agent', avatar_url: null, is_active: true, color: '#3385f8', agent_role: 'developer', runtime_type: 'claude-code', verified: true, presence_status: 'online', ...over });
+const AGENTS = [cell(A1, { name: '산티아고' }), cell(A2, { name: '대기 중', verified: false, presence_status: 'offline', agent_role: null }), cell(A3, { name: '꺼진 에이전트', is_active: false, verified: false }),
+  { ...cell('55555555-5555-4555-8555-555555555555', { name: '사람' }), type: 'human' }, { id: 'not-a-uuid', type: 'agent', name: '깨진' }];
+
+let asked: { method: string; url: string }[];
+let one: (id: string) => Response;
+let list: () => Response;
+let container: HTMLDivElement;
+let root: Root;
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+
+beforeEach(() => {
+  asked = []; list = () => json({ data: AGENTS }); one = (id) => json({ data: AGENTS.find((a) => a.id === id) });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input); const method = (init?.method ?? 'GET').toUpperCase();
+    asked.push({ method, url });
+    const p = url.split('?')[0]!;
+    if (method === 'GET' && p === '/api/team-members') return list();
+    const m = /^\/api\/team-members\/([^/]+)$/.exec(p);
+    if (method === 'GET' && m) return one(m[1]!);
+    return json({ error: { code: 'refused' } }, 502);
+  }));
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); });
+
+const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const show = async (lang: 'ko' | 'en' = 'ko') => {
+  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><SidebarProvider open={false}><PairedAgents /></SidebarProvider></ToastProvider></NextIntlClientProvider>); });
+  await settle();
+};
+const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+const rows = () => [...document.querySelectorAll('[data-testid="paired-agents-row"]')] as HTMLElement[];
+const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.url)).map((a) => `${a.method} ${a.url}`))];
+
+describe('the agents screen', () => {
+  it('⭐ lists the agents by name with what each is and whether it is connected (a person\'s row and a row without a real id are left out), and asks for nothing outside the table', async () => {
+    await show();
+    expect(rows().map((r) => r.textContent)).toEqual(['산산티아고developer · Claude Code연결됨', '대대기 중Claude Code아직 연결 안 됨', '꺼꺼진 에이전트developer · Claude Code꺼짐']);
+    expect(document.body.textContent).not.toContain('사람'); expect(document.body.textContent).not.toContain('깨진');
+    expect(rows().every((r) => r.tagName === 'BUTTON' && r.getAttribute('data-slot') === 'ds-list-row')).toBe(true);
+    expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/team-members?type=agent']);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐ says in one line that the settings and the API keys are the main computer\'s, and draws no button to change, recruit, retire or give a key', async () => {
+    await show();
+    expect(q('paired-agents-note')?.textContent).toBe('에이전트 설정과 API 키는 본체 컴퓨터에서 바꿀 수 있어요.');
+    const buttons = [...document.querySelectorAll('button')];
+    expect(buttons.every((b) => b.getAttribute('data-testid') === 'paired-agents-row')).toBe(true); // (only the rows are pressable: nothing that writes)
+    await act(async () => { rows()[0]!.click(); }); await settle();
+    expect([...document.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual(['paired-agents-back']);
+    expect(q('paired-agents-note')?.textContent).toBe('에이전트 설정과 API 키는 본체 컴퓨터에서 바꿀 수 있어요.');
+    expect(asked.every((a) => a.method === 'GET')).toBe(true);
+  });
+
+  it('⭐ a press opens that agent (its name, what it is, whether it is connected) from one read of the agent, and «목록으로» comes back', async () => {
+    one = (id) => json({ data: { ...AGENTS.find((a) => a.id === id), verified: false } }); // (the one read is newer than the list: it wins)
+    await show();
+    await act(async () => { rows()[0]!.click(); }); await settle();
+    expect(q('paired-agents-open')).not.toBeNull();
+    expect(q('paired-agents-name')?.textContent).toBe('산티아고');
+    expect(q('paired-agents-kind')?.textContent).toBe('developer · Claude Code');
+    expect(q('paired-agents-not-connected')).not.toBeNull(); expect(q('paired-agents-connected')).toBeNull();
+    expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/team-members?type=agent', `GET /api/team-members/${A1}`]);
+    await act(async () => { q('paired-agents-back')!.click(); }); await settle();
+    expect(q('paired-agents')).not.toBeNull();
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a failed read of one agent keeps what the list said; an agent that is gone says so', async () => {
+    one = () => json({ error: 'x' }, 502);
+    await show();
+    await act(async () => { rows()[0]!.click(); }); await settle();
+    expect(q('paired-agents-name')?.textContent).toBe('산티아고'); expect(q('paired-agents-connected')).not.toBeNull();
+    await act(async () => { q('paired-agents-back')!.click(); }); await settle();
+    one = () => json({ error: 'nobody' }, 404);
+    await act(async () => { rows()[0]!.click(); }); await settle();
+    expect(q('paired-agents-gone')).not.toBeNull(); expect(q('paired-agents-name')).toBeNull();
+  });
+
+  it('a failed list says so and asks again on the button; no agent at all says so', async () => {
+    list = () => json({ error: 'x' }, 502);
+    await show();
+    expect(q('paired-agents-failed')).not.toBeNull();
+    list = () => json({ data: [] });
+    await act(async () => { (q('paired-agents-failed')!.querySelector('button') as HTMLButtonElement).click(); }); await settle();
+    expect(q('paired-agents-empty')).not.toBeNull();
+    expect(q('paired-agents-note')).not.toBeNull();
+  });
+
+  it('the words follow the language of the window', async () => {
+    await show('en');
+    expect(q('paired-agents-connected')?.textContent).toBe('Connected');
+    expect(q('paired-agents-note')?.textContent).toBe("You can change an agent's settings and API keys on your main computer.");
+  });
+});
+
+describe('what the screen reads of an answer', () => {
+  it('⭐ the cells it draws are cells of the contract\'s ten (a cell the server does not tell is never read)', () => {
+    const drawn = Object.keys(asAgent(cell(A1))!);
+    for (const k of drawn) expect(table.agent_cells).toContain(k);
+    expect(table.agent_cells).toHaveLength(10);
+  });
+
+  it('an entry that is not an agent with a real id is no agent; a cell of another kind reads as «not told»', () => {
+    expect(asAgent(null)).toBeNull(); expect(asAgent({ ...cell(A1), type: 'human' })).toBeNull(); expect(asAgent({ ...cell(A1), id: 'x' })).toBeNull();
+    expect(asAgent({ ...cell(A1), verified: 'yes', presence_status: 'busy', name: '  ' })).toMatchObject({ verified: null, presence_status: null, name: null });
+  });
+});

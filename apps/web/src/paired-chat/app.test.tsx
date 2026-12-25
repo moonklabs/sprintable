@@ -202,7 +202,7 @@ describe('nothing on the screen leads nowhere', () => {
     await open(`/chats/${ROOM}`);
     expect(document.querySelector('[data-testid="on-main-computer-file"]')?.textContent).toContain('계획서.pdf');
     expect(text()).toContain('걷기 스토리');
-    expect([...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => h!.startsWith('/') && !h!.startsWith('/chats'))).toEqual([]);
+    expect([...document.querySelectorAll('a[href]:not([data-rail-item])')].map((a) => a.getAttribute('href')).filter((h) => h!.startsWith('/') && !h!.startsWith('/chats'))).toEqual([]);
   });
 
   it('a picture from outside is a link by its description, not a broken picture; inside a link, or with no web address, it is the words alone', async () => {
@@ -1254,9 +1254,9 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
 
   it('⭐ phone, the list: one cell per screen of the registry, the chats lit, the bar the LAST thing of the page frame\'s column and in no screen', async () => {
     phoneWidth(); await open('/chats');
-    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감']);
-    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-    expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false, false]);
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트']);
+    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false, false, false]);
     expect(bar()!.parentElement!.lastElementChild).toBe(bar());
     for (const panel of document.querySelectorAll('[role="tabpanel"]')) expect(panel.contains(bar()), 'the bar is not inside a screen: it is under all of them').toBe(false);
     expect(bar()!.parentElement!.parentElement).toBe(shell()); // (a direct child of the page frame's column: under the page, not nested in it)
@@ -1275,14 +1275,14 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
   it('⭐ phone, INSIDE a room: the bar is there and no ancestor of it is `hidden` (before: the tab row was `hidden` inside a room on a phone — the person saw no menu)', async () => {
     phoneWidth(); await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
-    expect(bar()).not.toBeNull(); expect(cells()).toHaveLength(3);
+    expect(bar()).not.toBeNull(); expect(cells()).toHaveLength(4);
     for (let e: HTMLElement | null = bar(); e && e !== document.body; e = e.parentElement) expect(e.className.split(/\s+/), e.className).not.toContain('hidden');
   });
 
   it('⭐ phone: one press from inside a room reaches the other screen, and the way back finds the room as it was', async () => {
     phoneWidth(); await open(`/chats/${ROOM}`);
     await act(async () => { cells()[1].click(); }); await settle();
-    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
     expect(document.querySelector('[data-testid="paired-docs"]')).not.toBeNull();
     await act(async () => { cells()[0].click(); }); await settle();
     expect(text()).toContain('보통 글');
@@ -1319,7 +1319,7 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     await open('/chats');
     expect(bar()).toBeNull(); expect(document.querySelector('[data-testid="nav-rail"]')).not.toBeNull();
     await act(async () => { setMediaWidth(390); }); await settle();
-    expect(cells()).toHaveLength(3); expect(bar()!.className).toContain('border-t'); expect(document.querySelector('[data-testid="nav-rail"]')).toBeNull();
+    expect(cells()).toHaveLength(4); expect(bar()!.className).toContain('border-t'); expect(document.querySelector('[data-testid="nav-rail"]')).toBeNull();
     await act(async () => { setMediaWidth(1023); }); await settle();
     expect(bar()!.className).toContain('border-t');
     await act(async () => { setMediaWidth(1024); }); await settle();
@@ -1354,7 +1354,7 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
   it('⭐ a screen that names no item of the catalog has no cell on a phone either (and does not crash)', async () => {
     const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p /> };
     phoneWidth(); await mountScreens([orphan, ...PAIRED_SCREENS]);
-    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감']);
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트']);
   });
 
   it('⭐ a screen with no catalog item does not make a menu of ONE cell: [orphan, chats] has no bar and not the bar\'s frame', async () => {
@@ -1363,15 +1363,15 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     expect(bar()).toBeNull(); expect(shell().className).not.toContain('--bottom-dock-inset');
   });
 
-  it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a third row is a third cell and its panel', async () => {
+  it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a fifth row is a fifth cell and its panel', async () => {
     phoneWidth(); await mountScreens([PAIRED_SCREENS[0]]);
     expect(bar()).toBeNull(); expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe('env(safe-area-inset-bottom, 0px)');
     expect(shell().className).not.toContain('--bottom-dock-inset');
-    const third: PairedScreen = { id: 'third', nav: 'org-workforce', render: () => <p data-testid="third-screen">셋째 화면</p> };
+    const third: PairedScreen = { id: 'third', nav: 'org-briefing', render: () => <p data-testid="third-screen">셋째 화면</p> };
     await mountScreens([...PAIRED_SCREENS, third]);
-    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트']);
-    await act(async () => { cells()[3].click(); }); await settle();
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트', ko.nav.zoneNow]);
+    await act(async () => { cells()[4].click(); }); await settle();
     expect(document.querySelector('[data-testid="third-screen"]')).not.toBeNull();
   });
 });
@@ -1392,9 +1392,9 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   beforeEach(() => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; });
   afterEach(() => { window.matchMedia = mediaBefore; });
 
-  it('⭐ the icon bar has ONLY the place this window opens (chat), no search, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
+  it('⭐ the icon bar has ONLY the places this window opens (chat · agents), no search, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
     await open('/chats');
-    expect(railItems()).toEqual(['depth1-chat']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']); // (the agents screen of story 5228 AC2 lives in the agents place: its own icon)
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual(['page', null, null]);
     expect(rail()!.querySelector('[data-rail-item="depth1-chat"]')!.getAttribute('aria-current')).toBe('page');
@@ -1417,7 +1417,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     const noRow = allNavItems().find((i) => { const r = ROUTE_PLACEMENT[navItemRoute(i)]; return !r || r.slot === 'outside' || !r.doors.includes('depth1'); });
     expect(noRow, 'the catalog has an item without a list row').toBeDefined();
     const hidden: PairedScreen = { id: 'hiddenrow', nav: noRow!.id, render: () => <p /> };
-    await mountScreens([...PAIRED_SCREENS, agentsRow, hidden]);
+    await mountScreens([...PAIRED_SCREENS.filter((s) => s.id !== 'agents'), agentsRow, hidden]);
     expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']); // the chat place's rows
     await act(async () => { (rail()!.querySelector('[data-rail-item="depth1-agents"]') as HTMLElement).click(); }); await settle();
@@ -1429,15 +1429,15 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   });
 
   it('⭐ every screen of the real list has a row in the table of the places (slot of the four · door depth1): a row added with a wrong route is caught here', () => {
-    for (const s of PAIRED_SCREENS) expect(placeOf(s), s.id).toBe('chat');
-    expect(placesOf(PAIRED_SCREENS)).toEqual(['chat']);
+    for (const s of PAIRED_SCREENS) expect(placeOf(s), s.id).toBe(s.id === 'agents' ? 'agents' : 'chat');
+    expect(placesOf(PAIRED_SCREENS)).toEqual(['chat', 'agents']);
     expect(placeOf({ nav: 'no-such-item' })).toBeUndefined();
   });
 
   it('⭐ a screen that names NO item of the catalog (or has no row in a list) draws no row and no cell, does not light a place and does not crash — even when it is the first, chosen screen', async () => {
     const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p data-testid="orphan-screen">x</p> };
     await mountScreens([orphan, ...PAIRED_SCREENS]);
-    expect(railItems()).toEqual(['depth1-chat']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().some((r) => r.getAttribute('data-nav-id') === 'orphan')).toBe(false);
   });
@@ -1460,7 +1460,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     await open('/chats');
     for (const s of PAIRED_SCREENS) expect(navItemOf(s), s.id).toBeDefined();
     const names = ko.nav as Record<string, string>;
-    expect(rows().map((r) => r.textContent)).toEqual(PAIRED_SCREENS.map((s) => names[navItemOf(s)!.labelKey]));
+    expect(rows().map((r) => r.textContent)).toEqual(PAIRED_SCREENS.filter((s) => placeOf(s) === 'chat').map((s) => names[navItemOf(s)!.labelKey]));
     expect(PAIRED_SCREENS.map((s) => navItemOf(s)!.id)).toEqual(PAIRED_SCREENS.map((s) => s.nav));
     const src = fs.readFileSync(path.resolve(import.meta.dirname, 'screens.tsx'), 'utf8') + fs.readFileSync(path.resolve(import.meta.dirname, 'screen-bar.tsx'), 'utf8') + fs.readFileSync(path.resolve(import.meta.dirname, 'wide-menu.tsx'), 'utf8');
     expect(src).not.toMatch(/lucide-react|labelKey: '|Icon: /); // (no icon or name of its own)
