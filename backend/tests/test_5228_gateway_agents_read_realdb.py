@@ -178,12 +178,15 @@ async def test_05_every_other_line_of_the_agents_and_team_members_groups_still_r
             ("POST", f"/api/v2/agents/{a}/verify-connection", {}),
             ("POST", f"/api/v2/agents/{a}/recruit", {}),
             ("POST", "/api/v2/agents", {"name": "x"}),
-            ("GET", f"/api/v2/agents/{a}/api-keys", None),
-            ("POST", f"/api/v2/agents/{a}/api-keys", {}),
         ]
         for method, path, body in lines:
             r = await _call(w, sc["tok"], method, path, json=body)
             assert (r.status_code, _word(r)) == (403, "gateway_route_not_allowed"), (method, path, r.status_code, r.text[:200])
+            assert SECRET_CONFIG not in r.text and "sk-" not in r.text
+        # story 5236 P2: the agent's KEY lines are lines of the allow table now — this binding is not a `self` owner / admin one, so they answer the issuer refusal (the whole of their rules: test_5236_gateway_agent_keys_realdb.py)
+        for method, path, body in (("GET", f"/api/v2/agents/{a}/api-keys", None), ("POST", f"/api/v2/agents/{a}/api-keys", {"scope": ["docs"], "expires_at": None})):
+            r = await _call(w, sc["tok"], method, path, json=body)
+            assert (r.status_code, _word(r)) == (403, "secret_op_forbidden"), (method, path, r.status_code, r.text[:200])
             assert SECRET_CONFIG not in r.text and "sk-" not in r.text
     finally:
         await _close(sc["engine"], w)

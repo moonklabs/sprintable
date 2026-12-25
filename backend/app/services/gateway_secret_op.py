@@ -274,6 +274,20 @@ async def spend_approval(
         raise SecretOpError(NOT_AUTHORIZED)
 
 
+async def record_result(db: AsyncSession, request_handle: str, *, key_id: uuid.UUID, key_prefix: str, keys_ended: int) -> None:
+    """the record of what the spend DID (the audit of this operation — the request row IS the audit line: who asked, from which binding, the exact arguments, the phone's yes, the spend, and now the result). Once, only on
+    a row that was spent and has no result yet; never a secret (the prefix is the display prefix the key list shows)."""
+    done = (await db.execute(
+        text(
+            "UPDATE gateway_secret_op_requests SET result_key_id = :k, result_key_prefix = :p, keys_ended = :n "
+            "WHERE request_handle = :h AND consumed_at IS NOT NULL AND result_key_id IS NULL RETURNING id"
+        ),
+        {"k": key_id, "p": key_prefix, "n": keys_ended, "h": request_handle},
+    )).first()
+    if done is None:
+        raise SecretOpError(NOT_AUTHORIZED)
+
+
 async def spent_id(db: AsyncSession, request_handle: str) -> uuid.UUID | None:
     """the request row of a handle (the audit line and the notice name it); None when there is none"""
     return (await db.execute(select(GatewaySecretOpRequest.id).where(GatewaySecretOpRequest.request_handle == request_handle))).scalar_one_or_none()

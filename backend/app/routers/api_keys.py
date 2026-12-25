@@ -1,9 +1,17 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id
+from app.dependencies.auth import (
+    AuthContext,
+    GatewayAuth,
+    gateway_commit_guard,
+    get_current_user,
+    get_current_user_or_gateway,
+    get_verified_org_id,
+    get_verified_org_id_or_gateway,
+)
 from app.dependencies.database import get_db
 from app.dependencies.ownership import assert_agent_owner, assert_agent_owner_mutable
 from app.repositories.api_key import ApiKeyRepository
@@ -22,6 +30,7 @@ from app.services.agent_api_key_usage import (
     list_api_key_usage,
     summarize_api_key_usage,
 )
+from app.services import gateway_agent_keys
 from app.services.recruit_service import acquire_agent_mutation_lock
 
 router = APIRouter(prefix="/api/v2", tags=["api-keys", "Organization"])
@@ -108,24 +117,31 @@ async def api_key_usage_summary(
 async def list_agent_api_keys(
     agent_id: uuid.UUID,
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5236: one of the three key routes a gateway session may call (the person's own path below is as it was)
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
     repo: ApiKeyRepository = Depends(_get_repo),
 ) -> list[ApiKeyResponse]:
+    if isinstance(auth, GatewayAuth):
+        return await gateway_agent_keys.list_keys(session, repo, auth, org_id, agent_id)
     await assert_agent_owner(agent_id, session, org_id, uuid.UUID(auth.user_id))
     keys = await repo.list_by_member(agent_id)
     return [ApiKeyResponse.model_validate(k) for k in keys]
 
 
-@router.post("/agents/{agent_id}/api-keys", response_model=ApiKeyCreatedResponse, status_code=201)
+@router.post("/agents/{agent_id}/api-keys", response_model=ApiKeyCreatedResponse, status_code=201, dependencies=[Depends(gateway_commit_guard)])   # story 5236: a gateway session's commit asks its line again
 async def create_agent_api_key(
     agent_id: uuid.UUID,
     body: CreateApiKeyRequest,
+    response: Response,
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
     repo: ApiKeyRepository = Depends(_get_repo),
 ) -> ApiKeyCreatedResponse:
+    if isinstance(auth, GatewayAuth):
+        return await gateway_agent_keys.issue_key(
+            session, repo, auth, org_id, agent_id, scope=body.scope, expires_at=body.expires_at, request_handle=body.request_handle, response=response,
+        )
     await assert_agent_owner_mutable(agent_id, session, org_id, uuid.UUID(auth.user_id))
     # story #2944(PO 정책 확定, 카디르 HIGH 발견 후속) — 「발급=교체」 통일: 이 엔드포인트가
     # 예전엔 기존 활성 키 확인 없이 무조건 신규 발급이라 다건 활성 키가 합법으로 생겼다(2941의
@@ -147,15 +163,18 @@ async def create_agent_api_key(
     return ApiKeyCreatedResponse(**data.model_dump(), api_key=plaintext)
 
 
-@router.delete("/agents/{agent_id}/api-keys/{key_id}", status_code=200)
+@router.delete("/agents/{agent_id}/api-keys/{key_id}", status_code=200, dependencies=[Depends(gateway_commit_guard)])   # story 5236: a gateway session's commit asks its line again
 async def revoke_agent_api_key(
     agent_id: uuid.UUID,
     key_id: uuid.UUID,
+    request_handle: str | None = Query(default=None, pattern=r"^[0-9a-f]{32}$"),     # story 5236: the retry of a connected computer names the request the owner's phone said yes to (a person's call ignores it)
     session: AsyncSession = Depends(get_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
     repo: ApiKeyRepository = Depends(_get_repo),
 ) -> dict:
+    if isinstance(auth, GatewayAuth):
+        return await gateway_agent_keys.revoke_key(session, repo, auth, org_id, agent_id, key_id, request_handle=request_handle)
     await assert_agent_owner_mutable(agent_id, session, org_id, uuid.UUID(auth.user_id))
     key = await repo.get(key_id)
     if key is None or key.team_member_id != agent_id:

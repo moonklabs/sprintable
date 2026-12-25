@@ -266,7 +266,8 @@ async def test_07_the_routes_that_let_a_gateway_session_in_are_exactly_the_activ
     # … + the two agent reads of story 5228 AC2 (2 distinct server routes: `GET /api/v2/team-members` · `GET /api/v2/team-members/{id}` · test_5228_gateway_agents_read_realdb.py)
     # … + `GET /api/v2/projects` (story 5228: the list of the projects a whole-organization pairing may read; one more distinct server route · the count is of distinct server routes, not of table rows · test_5228_gateway_projects_list_realdb.py)
     # … + `GET /api/v2/conversations/unread-count` (story 5228 AC1: the chats' unread total, counted over the rooms of the binding only · test_5228_gateway_unread_count_realdb.py)
-    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 1 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
+    # … + the three agent-key lines of story 5236 P2 (`GET` · `POST` · `DELETE` of `/api/v2/agents/{agent_id}/api-keys[/{key_id}]` · test_5236_gateway_agent_keys_realdb.py)
+    assert len(active) == 9 + 6 + 4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 1 + 3 and _routes_that_take_the_gateway_dependencies() == active | set(WEB_HOPS) | _asked_by_the_app(table)  # (the last 1: a picture of a message)
     assert _asked_by_the_app(table) == {("POST", "/api/v2/conversations/{conversation_id}/attachments")}
 
 

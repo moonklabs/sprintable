@@ -8,7 +8,7 @@
     "A write row carries only the body fields in `body.allowed` (and `body.scope_bound`, which must equal the binding scope value). Every other field of the model is in `body.rejected` with a reason; an unknown or duplicate key is refused.",
     "A field the server model has but this file does not classify makes the test fail (a new field needs a decision).",
     "Every route of `allowed_groups` that is not a row is named in `excluded_routes`; every other top-level group of the api tree is named in `excluded_groups`.",
-    "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows. ONE narrow exception (story 5228 AC2, PO 12-25): two READ rows of the `team-members` group — `GET /api/team-members` · `GET /api/team-members/{id}` — that the server answers, for a second computer, with AGENTS only (a person's row is never told) and in ten cells (`agent_cells`, built cell by cell by the server): a name, a role, a runtime and whether the agent is connected — never a setting, a key, a webhook, a maker, a computer or a person's mail. Every other route of the `team-members` group is a named exclusion with its reason, the whole `agents` group stays out, and an agent's keys and settings stay on the main computer (story 5236 decides if and how they are opened).",
+    "Gate routes, organization · agent · invite · remote-device · push · webhook · integration · v1 routes and the /channel socket are never rows. ONE narrow exception (story 5228 AC2, PO 12-25): two READ rows of the `team-members` group — `GET /api/team-members` · `GET /api/team-members/{id}` — that the server answers, for a second computer, with AGENTS only (a person's row is never told) and in ten cells (`agent_cells`, built cell by cell by the server): a name, a role, a runtime and whether the agent is connected — never a setting, a key, a webhook, a maker, a computer or a person's mail. Every other route of the `team-members` group is a named exclusion with its reason, the rest of the `agents` group stays out (every route of it is a named exclusion), and an agent's settings stay on the main computer (story 5236 decides separately if they are ever opened). A SECOND narrow exception (story 5236 P2, PO 12-25): the three KEY rows of the `agents` group — `GET /api/agents/{id}/api-key` (the list: prefixes only) · `POST /api/agents/{id}/api-key` (make = replace) · `DELETE /api/agents/{id}/api-key/{keyId}` (end one key) — and the two writes are carried only as a TWO-ROUND request: round 1 asks and makes nothing, round 2 acts only if the owner's PHONE said yes to that exact request (`services/gateway_secret_op.py`); the key value is in the one answer of the make and nowhere else.",
     "ENFORCEMENT POINT = the gateway on the main computer, before the web port. The web routes forward some bodies RAW (messages, read, answer, status, comments, doc PATCH) and parse others with a zod schema that silently drops unknown keys (story create / patch, doc create): the file therefore does not rely on the web port to filter. The gateway REFUSES (does not strip) a body that has any key outside `body.allowed` and `body.scope_bound`, or a duplicate key; a `scope_bound` key is accepted only when its value equals the binding scope.",
     "Each write row names its web chain (`web_chain`: proxy to the backend, or a zod schema). For a zod row the classified fields are the zod keys; an allowed field the zod schema drops would be a false promise, so the test requires `allowed` inside the schema keys.",
     "EVERY row has the cell `resource_scope_check` — there is no «n/a». It says HOW the response (or the resource named by the path / a linked id) is limited to the bound project: a path id the server checks against the binding scope, a query value that must equal the bound value, or a server-side project filter. A list row with no path id is NOT safe by that fact alone: the response is not narrowed to the bound project unless the cell says how. The cell is blank until that is read and tested for the row, so the row stays refused. Facts read so far are in `resource_scope_notes`.",
@@ -63,7 +63,8 @@
     "event-stream",
     "me",
     "projects",
-    "team-members"
+    "team-members",
+    "agents"
   ],
   "excluded_groups": [
     "account",
@@ -77,7 +78,6 @@
     "agent-retire",
     "agent-run-profile",
     "agent-runs",
-    "agents",
     "analytics",
     "api-keys",
     "assets",
@@ -1383,6 +1383,97 @@
       "resource_scope_check": "server (story 5228 AC2, `routers/team_members.py get_team_member`, gateway branch): only an AGENT opens — a person's id, an agent that holds no seat in the bound project (binding of one project), another organization's agent, a switched-off agent (the list tells the active ones only), a deleted and a missing one are the same 404 of no one. A binding of the whole organization opens the organization's agents (one with no project too). The entry is the ten cells of `agent_cells` and no other. After the line ends the read is the same 401. Tested: test_5228_gateway_agents_read_realdb.py test_04 · test_03.",
       "blank_cells": [],
       "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/api-key",
+      "backend_path": "/api/v2/agents/{agent_id}/api-keys",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5236 P2): the key LIST of one agent — prefixes, scope, expiry and dates; never a key value or a hash. the connected computer's side of the agent-key rules (story 5236, `services/gateway_agent_keys.py`): only a `self` binding of an organization owner / admin (an invited or member binding is 403 `secret_op_forbidden`), only an agent inside the binding (an agent of another project of a one-project binding, a switched-off, a deleted, another organization's or a missing agent is the same 404) and only an agent the person owns; after the line ends the read is the same 401. Tested: test_5236_gateway_agent_keys_realdb.py test_01.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/api-key",
+      "backend_path": "/api/v2/agents/{agent_id}/api-keys",
+      "kind": "write",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": "app.schemas.api_key:CreateApiKeyRequest",
+        "allowed": [
+          "scope",
+          "expires_at",
+          "request_handle"
+        ],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 16358,
+      "content_kind": "application/json",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          201
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "the owner's yes is spent ONCE: the handle of a made key opens nothing again (403 `secret_op_not_authorized`), a second make needs a second request and a second yes; a request that failed inside the deal gives the yes back, so the same handle may finish it inside its 60 seconds. Tested: test_5236_gateway_agent_keys_realdb.py test_04 · test_07.",
+      "resource_scope_check": "the connected computer's side of the agent-key rules (story 5236, `services/gateway_agent_keys.py`): only a `self` binding of an organization owner / admin (an invited or member binding is 403 `secret_op_forbidden`), only an agent inside the binding (an agent of another project of a one-project binding, a switched-off, a deleted, another organization's or a missing agent is the same 404) and only an agent the person owns; round 1 (no `request_handle`) writes ONE request row for exactly this agent · scope · expiry and answers 403 `secret_op_needs_approval` with the handle and a 4-digit code — nothing is made; round 2 (the handle in the body) makes the key ONLY if the owner's PHONE said yes to that very request (the statement that spends the yes names the binding, its generation, the operation, the agent and the hash of scope + expiry) — in one transaction with ending the agent's other live keys, so a failure leaves the keys and the yes as they were; the scope and expiry are required (no key that never ends, at most 365 days); the key's plaintext is in this one answer (`Cache-Control: no-store`) and nowhere else — not in the request row, a log or an audit; the connected computer's make does NOT add the agent's creator to the message allow-list. After the line ends nothing is made. Tested: test_5236_gateway_agent_keys_realdb.py test_02 · test_03 · test_04 · test_05 · test_06 · test_07 · test_08.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agents/{id}/api-key/{keyId}",
+      "backend_path": "/api/v2/agents/{agent_id}/api-keys/{key_id}",
+      "kind": "write",
+      "web_chain": {
+        "kind": "proxy"
+      },
+      "query": [
+        "request_handle"
+      ],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": {
+        "model": null,
+        "allowed": [],
+        "scope_bound": [],
+        "rejected": {}
+      },
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "envelope",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "the owner's yes is spent ONCE: a key already ended is a 404 for the next try, the same handle opens nothing again (403 `secret_op_not_authorized`). Tested: test_5236_gateway_agent_keys_realdb.py test_09.",
+      "resource_scope_check": "the connected computer's side of the agent-key rules (story 5236, `services/gateway_agent_keys.py`): only a `self` binding of an organization owner / admin (an invited or member binding is 403 `secret_op_forbidden`), only an agent inside the binding (an agent of another project of a one-project binding, a switched-off, a deleted, another organization's or a missing agent is the same 404) and only an agent the person owns; round 1 asks (403 `secret_op_needs_approval`, handle + code, nothing ended); round 2 (`?request_handle=` on the same line) ends the one key named in the path, only if the owner's PHONE said yes to THAT key of THAT agent; a key of another agent is a 404 before a request is made. Tested: test_5236_gateway_agent_keys_realdb.py test_09.",
+      "blank_cells": [],
+      "active": true
     }
   ],
   "app_rows": [
@@ -1687,9 +1778,139 @@
       "method": "POST",
       "path": "/api/team-members/{id}/avatar/upload-url",
       "reason": "a change to a member (profile · avatar · presence · claim · removal): the second computer reads agents, it does not change members"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agents/{id}/api-key",
+      "reason": "the `?key_id=` form of ending a key: the allow table opens the path form `/api/agents/{id}/api-key/{keyId}` only, so the key a yes was given for is the key in the path, never one chosen in a query"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agents/{id}/message-policy/allowlist/{memberId}",
+      "reason": "a setting change (who may wake the agent): agent settings stay on the main computer — a connected computer's settings writes are a separate ruling of story 5236"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agents/{id}/run-profile/allowed-hosts/{host}",
+      "reason": "a setting change (the hosts the agent may reach): agent settings stay on the main computer — a connected computer's settings writes are a separate ruling of story 5236"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/access-matrix",
+      "reason": "an organization-wide table of who may reach which agent — it names every agent and every person of the organization, not the bound project's: not opened to a connected computer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/desktop-sessions",
+      "reason": "the commands and sessions of the agents' computers — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/api-keys",
+      "reason": "the plural list route of the web port: the allow table opens the singular `/api/agents/{id}/api-key` only (the one the screens call), so one key route has one row"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/connection-artifact",
+      "reason": "the bundle that connects an agent to its computer carries the agent's key value — a secret that must not reach a second computer's window"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/desktop-changes/{commandId}",
+      "reason": "the result of a command sent to the agent's computer — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/desktop-commands/{commandId}",
+      "reason": "the state of a command sent to the agent's computer — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/desktop-session",
+      "reason": "the session of the agent's computer (where it runs, what it holds) — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/desktop-usage",
+      "reason": "the usage of the agent's computer — not opened to a connected computer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/message-policy",
+      "reason": "an agent setting (who may wake the agent): agent settings stay on the main computer — story 5236 decides separately if they are ever opened"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/message-policy/candidates",
+      "reason": "the people an agent's message policy could name — it lists persons of the organization; agent settings stay on the main computer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/run-profile",
+      "reason": "an agent setting (what it may run and reach): agent settings stay on the main computer — story 5236 decides separately if they are ever opened"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/{id}/verification-status",
+      "reason": "the state of an agent's connection check — part of the connection steps, which stay on the main computer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents",
+      "reason": "makes an agent (and its seat): an organization-level creation, not opened to a connected computer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/api-keys",
+      "reason": "the plural make route of the web port: the allow table opens the singular `/api/agents/{id}/api-key` only, so one key route has one row"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/desktop-changes",
+      "reason": "sends a change to the agent's computer — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/desktop-commands",
+      "reason": "sends a command to the agent's computer — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/desktop-start",
+      "reason": "starts the agent's computer-side process — a command channel of the main computer, never carried to a second one"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/message-policy/allowlist",
+      "reason": "a setting change (who may wake the agent): agent settings stay on the main computer — a connected computer's settings writes are a separate ruling of story 5236"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/recruit",
+      "reason": "a change of the agent's seat in a project — an organization-level change, not opened to a connected computer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{id}/verify-connection",
+      "reason": "runs the connection check of an agent — part of the connection steps, which stay on the main computer"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/run-profile",
+      "reason": "a setting change (the run profile of many agents at once, a bulk write): agent settings stay on the main computer"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/{id}/message-policy",
+      "reason": "a setting change (who may wake the agent): agent settings stay on the main computer — a connected computer's settings writes are a separate ruling of story 5236"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/{id}/run-profile",
+      "reason": "a setting change (what the agent may run and reach): agent settings stay on the main computer — a connected computer's settings writes are a separate ruling of story 5236"
     }
   ],
-  "active_rows": 35,
+  "active_rows": 38,
   "agent_cells": [
     "id",
     "name",
