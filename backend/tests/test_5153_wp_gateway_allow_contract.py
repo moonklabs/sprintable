@@ -27,7 +27,7 @@ CELLS_READ = ("query", "response_kind")
 CELLS_WRITE = ("response_kind", "idempotency")
 
 # the approved shape of the table: changing the allowed groups or the set of rows is a reviewed change to THIS file as well as to the JSON
-APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me', 'projects']
+APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me', 'projects', 'team-members']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
     ('GET', '/api/conversations/{conversation_id}'),
@@ -47,6 +47,9 @@ APPROVED_ROWS = {
     ('GET', '/api/event-stream'),
     ('GET', '/api/me'),
     ('GET', '/api/projects'),
+    ('GET', '/api/team-members'),  # story 5228 AC2: the two agent READS (see AGENT_READ_ROWS)
+
+    ('GET', '/api/team-members/{id}'),
     ('GET', '/api/stories'),
     ('GET', '/api/stories/backlog'),
     ('GET', '/api/stories/{id}'),
@@ -295,6 +298,50 @@ def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
     assert must_be_excluded <= excl, f"must stay excluded: {sorted(must_be_excluded - excl)}"
 
 
+# story 5228 AC2 (PO 12-25): the ONLY rows of the `team-members` group — the server answers them, for a second computer, with AGENTS only (what an agent is called, what it does and whether it is connected). Every other route of
+# the group (a key · a write · a person's row) is a named exclusion with its reason, and the whole `agents` group (keys · settings · the connection steps · the commands of its computer) stays an excluded group; story 5236 decides
+# if and how keys and settings are ever opened to a connected computer.
+AGENT_READ_ROWS = {("GET", "/api/team-members"), ("GET", "/api/team-members/{id}")}
+AGENT_GROUPS = ("team-members",)
+
+
+def test_the_team_members_group_carries_exactly_the_two_agent_reads_and_names_every_other_route_with_its_reason():
+    """PO checks 1 and 3 (12-25): a third row in this group — or a write, or a key — is RED here; every other route is an exclusion that says why; the normative sentence names the exception and nothing more."""
+    c = _load()
+    in_groups = {(r["method"], r["path"]) for r in c["allow"] if _group(r["path"]) in AGENT_GROUPS}
+    assert in_groups == AGENT_READ_ROWS, f"a row in the team-members group outside the two reads: +{sorted(in_groups - AGENT_READ_ROWS)} -{sorted(AGENT_READ_ROWS - in_groups)}"
+    assert all(m == "GET" for m, _p in in_groups), "an agent row is a read"
+    for g in AGENT_GROUPS:
+        assert g in c["allowed_groups"] and g not in c["excluded_groups"], g
+    assert "agents" in c["excluded_groups"] and not any(_group(r["path"]) == "agents" for r in c["allow"]), "the agents group stays out whole: no row, an excluded group"
+    inv = _inventory()
+    excl = {(r["method"], r["path"]): r for r in c["excluded_routes"]}
+    for m, p in sorted(inv):
+        if _group(p) in AGENT_GROUPS and (m, p) not in AGENT_READ_ROWS:
+            assert (m, p) in excl, f"{m} {p}: a route of the team-members group must be a named exclusion"
+            assert isinstance(excl[(m, p)].get("reason"), str) and len(excl[(m, p)]["reason"]) >= 40, f"{m} {p}: the exclusion needs its reason"
+            if m != "GET":
+                assert "change" in excl[(m, p)]["reason"] or "creates" in excl[(m, p)]["reason"] or "setting" in excl[(m, p)]["reason"] or "key" in excl[(m, p)]["reason"] or "command" in excl[(m, p)]["reason"], f"{m} {p}: a write's reason says what it changes"
+    # every key route (the value of an agent's key is a secret) is out, whatever its method
+    for (m, p) in inv:
+        if "api-key" in p and _group(p) in AGENT_GROUPS:
+            assert (m, p) in excl, f"{m} {p}: a key route is never a row"
+    norm = " ".join(c["normative"])
+    assert "ONE narrow exception" in norm and "story 5236" in norm, "the normative text names the exception and where keys and settings are decided"
+
+
+def test_the_ten_agent_cells_of_the_contract_are_the_ten_the_server_builds():
+    """PO check 2 (12-25): the note and the server's list are one list — a cell added on either side is RED here; the server test (test_5228_gateway_agents_read_realdb.py test_03) holds the answer to the same list."""
+    c = _load()
+    from app.routers.team_members import GATEWAY_AGENT_FIELDS
+
+    assert c["agent_cells"] == list(GATEWAY_AGENT_FIELDS)
+    assert all(cell in c["response_notes"]["GET /api/team-members"] for cell in GATEWAY_AGENT_FIELDS), "the note of the list row names the same ten cells"
+    assert len(GATEWAY_AGENT_FIELDS) == 10
+    banned = {"agent_config", "user_id", "created_by", "org_id", "project_id", "email", "device_name", "desktop_setup_id", "active_story", "webhook_url", "api_key"}
+    assert not banned & set(GATEWAY_AGENT_FIELDS)
+
+
 def _backend_route(app, method: str, path: str):
     for route in app.routes:
         if getattr(route, "path", None) == path and method in (getattr(route, "methods", None) or set()):
@@ -479,11 +526,13 @@ ACTIVE_ROWS = {
     ("GET", "/api/projects"),
     # story 5228 (AC7): the two doc writes the documents screen's editor sends — create · edit (its idempotency and scope cells filled from the server tests of 5216 C2 and 5228); the doc comment write stays off
     ("POST", "/api/docs"), ("PATCH", "/api/docs/{id}"),
+    # story 5228 (AC2): the two agent reads — the agent list and one agent, each with whether it is connected (ten cells; the server builds them · test_5228_gateway_agents_read_realdb.py)
+    ("GET", "/api/team-members"), ("GET", "/api/team-members/{id}"),
 }
 # story 5215: the one row whose bound key may be absent, and only for a binding of the whole organization (which has no project to name)
 OMITTABLE_WHOLE_ORG = {("GET", "/api/conversations"): ["project_id"]}
 # a route that declares a key naming the person's seat: it is never carried, and it is named as rejected so that the classification stays complete
-REJECTED_SEAT_KEYS = {("GET", "/api/me"): {"member_id"}}
+REJECTED_SEAT_KEYS = {("GET", "/api/me"): {"member_id"}, ("GET", "/api/team-members"): {"user_id"}}
 
 
 def test_the_table_carries_nothing_until_a_row_is_complete():
@@ -692,7 +741,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me` and the project list have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1 + 2, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me`, the project list and the two agent reads have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
@@ -876,4 +925,4 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
         else:
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
-    assert seen == {"envelope": 23, "proxy_json": 11, "event_stream": 1}, seen  # 11 = seven conversation reads + three conversation writes + the doc PATCH
+    assert seen == {"envelope": 25, "proxy_json": 11, "event_stream": 1}, seen  # 11 = seven conversation reads + three conversation writes + the doc PATCH · 25 = the 23 before + the two agent reads (story 5228 AC2)

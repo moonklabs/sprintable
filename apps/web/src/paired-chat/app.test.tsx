@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ko from '../../messages/ko.json';
+import { GAP_MS } from './shown-again';
 
 vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
@@ -201,7 +202,7 @@ describe('nothing on the screen leads nowhere', () => {
     await open(`/chats/${ROOM}`);
     expect(document.querySelector('[data-testid="on-main-computer-file"]')?.textContent).toContain('계획서.pdf');
     expect(text()).toContain('걷기 스토리');
-    expect([...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => h!.startsWith('/') && !h!.startsWith('/chats'))).toEqual([]);
+    expect([...document.querySelectorAll('a[href]:not([data-rail-item])')].map((a) => a.getAttribute('href')).filter((h) => h!.startsWith('/') && !h!.startsWith('/chats'))).toEqual([]);
   });
 
   it('a picture from outside is a link by its description, not a broken picture; inside a link, or with no web address, it is the words alone', async () => {
@@ -737,6 +738,7 @@ const answerEdit = (o: { format?: string; patch?: (body: Record<string, unknown>
   };
   extra[`/api/docs/${DOC}`] = (_url, init) => { const answer = o.patch ? o.patch(JSON.parse(String(init!.body)), patchesSent().length) : json({ id: DOC, updated_at: NEXT_AT }); const hold = held.patch; held.patch = null; const body = JSON.parse(String(init!.body)) as { title?: string; content?: string };
     const settled = (a: Response) => { if (a.ok) { at = NEXT_AT; if (body.title !== undefined) stored.title = body.title; if (body.content !== undefined) stored.content = body.content; } return a; }; const done = settled(answer); /* (the server takes the write when it ARRIVES; only the answer is held) */ return hold ? hold.then(() => done) : done; };
+  return { another: (title: string, content: string, when: string) => { stored.title = title; stored.content = content; at = when; } }; // (what another device saved)
 };
 const openEditor = async () => {
   await open('/chats'); await pressDocs();
@@ -1252,9 +1254,9 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
 
   it('⭐ phone, the list: one cell per screen of the registry, the chats lit, the bar the LAST thing of the page frame\'s column and in no screen', async () => {
     phoneWidth(); await open('/chats');
-    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감']);
-    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-    expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false, false]);
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트']);
+    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(cells().map((c) => c.hasAttribute('data-active'))).toEqual([true, false, false, false]);
     expect(bar()!.parentElement!.lastElementChild).toBe(bar());
     for (const panel of document.querySelectorAll('[role="tabpanel"]')) expect(panel.contains(bar()), 'the bar is not inside a screen: it is under all of them').toBe(false);
     expect(bar()!.parentElement!.parentElement).toBe(shell()); // (a direct child of the page frame's column: under the page, not nested in it)
@@ -1273,14 +1275,14 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
   it('⭐ phone, INSIDE a room: the bar is there and no ancestor of it is `hidden` (before: the tab row was `hidden` inside a room on a phone — the person saw no menu)', async () => {
     phoneWidth(); await open(`/chats/${ROOM}`);
     expect(text()).toContain('보통 글');
-    expect(bar()).not.toBeNull(); expect(cells()).toHaveLength(3);
+    expect(bar()).not.toBeNull(); expect(cells()).toHaveLength(4);
     for (let e: HTMLElement | null = bar(); e && e !== document.body; e = e.parentElement) expect(e.className.split(/\s+/), e.className).not.toContain('hidden');
   });
 
   it('⭐ phone: one press from inside a room reaches the other screen, and the way back finds the room as it was', async () => {
     phoneWidth(); await open(`/chats/${ROOM}`);
     await act(async () => { cells()[1].click(); }); await settle();
-    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+    expect(cells().map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
     expect(document.querySelector('[data-testid="paired-docs"]')).not.toBeNull();
     await act(async () => { cells()[0].click(); }); await settle();
     expect(text()).toContain('보통 글');
@@ -1317,7 +1319,7 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     await open('/chats');
     expect(bar()).toBeNull(); expect(document.querySelector('[data-testid="nav-rail"]')).not.toBeNull();
     await act(async () => { setMediaWidth(390); }); await settle();
-    expect(cells()).toHaveLength(3); expect(bar()!.className).toContain('border-t'); expect(document.querySelector('[data-testid="nav-rail"]')).toBeNull();
+    expect(cells()).toHaveLength(4); expect(bar()!.className).toContain('border-t'); expect(document.querySelector('[data-testid="nav-rail"]')).toBeNull();
     await act(async () => { setMediaWidth(1023); }); await settle();
     expect(bar()!.className).toContain('border-t');
     await act(async () => { setMediaWidth(1024); }); await settle();
@@ -1352,7 +1354,7 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
   it('⭐ a screen that names no item of the catalog has no cell on a phone either (and does not crash)', async () => {
     const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p /> };
     phoneWidth(); await mountScreens([orphan, ...PAIRED_SCREENS]);
-    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감']);
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트']);
   });
 
   it('⭐ a screen with no catalog item does not make a menu of ONE cell: [orphan, chats] has no bar and not the bar\'s frame', async () => {
@@ -1361,15 +1363,15 @@ describe('[SID:5229] the menu of a paired window stays under the page, in a room
     expect(bar()).toBeNull(); expect(shell().className).not.toContain('--bottom-dock-inset');
   });
 
-  it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a third row is a third cell and its panel', async () => {
+  it('⭐ ONE screen has no bar (nothing to choose); the registry is the only list: a fifth row is a fifth cell and its panel', async () => {
     phoneWidth(); await mountScreens([PAIRED_SCREENS[0]]);
     expect(bar()).toBeNull(); expect(document.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(shell().style.getPropertyValue('--mobile-tab-bar-h')).toBe('env(safe-area-inset-bottom, 0px)');
     expect(shell().className).not.toContain('--bottom-dock-inset');
-    const third: PairedScreen = { id: 'third', nav: 'org-workforce', render: () => <p data-testid="third-screen">셋째 화면</p> };
+    const third: PairedScreen = { id: 'third', nav: 'org-briefing', render: () => <p data-testid="third-screen">셋째 화면</p> };
     await mountScreens([...PAIRED_SCREENS, third]);
-    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트']);
-    await act(async () => { cells()[3].click(); }); await settle();
+    expect(cells().map((c) => c.textContent)).toEqual(['대화', '문서', '일감', '에이전트', ko.nav.zoneNow]);
+    await act(async () => { cells()[4].click(); }); await settle();
     expect(document.querySelector('[data-testid="third-screen"]')).not.toBeNull();
   });
 });
@@ -1390,9 +1392,9 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   beforeEach(() => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; });
   afterEach(() => { window.matchMedia = mediaBefore; });
 
-  it('⭐ the icon bar has ONLY the place this window opens (chat), no search, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
+  it('⭐ the icon bar has ONLY the places this window opens (chat · agents), no search, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
     await open('/chats');
-    expect(railItems()).toEqual(['depth1-chat']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']); // (the agents screen of story 5228 AC2 lives in the agents place: its own icon)
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual(['page', null, null]);
     expect(rail()!.querySelector('[data-rail-item="depth1-chat"]')!.getAttribute('aria-current')).toBe('page');
@@ -1415,7 +1417,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     const noRow = allNavItems().find((i) => { const r = ROUTE_PLACEMENT[navItemRoute(i)]; return !r || r.slot === 'outside' || !r.doors.includes('depth1'); });
     expect(noRow, 'the catalog has an item without a list row').toBeDefined();
     const hidden: PairedScreen = { id: 'hiddenrow', nav: noRow!.id, render: () => <p /> };
-    await mountScreens([...PAIRED_SCREENS, agentsRow, hidden]);
+    await mountScreens([...PAIRED_SCREENS.filter((s) => s.id !== 'agents'), agentsRow, hidden]);
     expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']); // the chat place's rows
     await act(async () => { (rail()!.querySelector('[data-rail-item="depth1-agents"]') as HTMLElement).click(); }); await settle();
@@ -1427,15 +1429,15 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   });
 
   it('⭐ every screen of the real list has a row in the table of the places (slot of the four · door depth1): a row added with a wrong route is caught here', () => {
-    for (const s of PAIRED_SCREENS) expect(placeOf(s), s.id).toBe('chat');
-    expect(placesOf(PAIRED_SCREENS)).toEqual(['chat']);
+    for (const s of PAIRED_SCREENS) expect(placeOf(s), s.id).toBe(s.id === 'agents' ? 'agents' : 'chat');
+    expect(placesOf(PAIRED_SCREENS)).toEqual(['chat', 'agents']);
     expect(placeOf({ nav: 'no-such-item' })).toBeUndefined();
   });
 
   it('⭐ a screen that names NO item of the catalog (or has no row in a list) draws no row and no cell, does not light a place and does not crash — even when it is the first, chosen screen', async () => {
     const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p data-testid="orphan-screen">x</p> };
     await mountScreens([orphan, ...PAIRED_SCREENS]);
-    expect(railItems()).toEqual(['depth1-chat']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().some((r) => r.getAttribute('data-nav-id') === 'orphan')).toBe(false);
   });
@@ -1458,7 +1460,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     await open('/chats');
     for (const s of PAIRED_SCREENS) expect(navItemOf(s), s.id).toBeDefined();
     const names = ko.nav as Record<string, string>;
-    expect(rows().map((r) => r.textContent)).toEqual(PAIRED_SCREENS.map((s) => names[navItemOf(s)!.labelKey]));
+    expect(rows().map((r) => r.textContent)).toEqual(PAIRED_SCREENS.filter((s) => placeOf(s) === 'chat').map((s) => names[navItemOf(s)!.labelKey]));
     expect(PAIRED_SCREENS.map((s) => navItemOf(s)!.id)).toEqual(PAIRED_SCREENS.map((s) => s.nav));
     const src = fs.readFileSync(path.resolve(import.meta.dirname, 'screens.tsx'), 'utf8') + fs.readFileSync(path.resolve(import.meta.dirname, 'screen-bar.tsx'), 'utf8') + fs.readFileSync(path.resolve(import.meta.dirname, 'wide-menu.tsx'), 'utf8');
     expect(src).not.toMatch(/lucide-react|labelKey: '|Icon: /); // (no icon or name of its own)
@@ -1482,3 +1484,219 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     expect(src).not.toMatch(/<nav\b|<a\b|<button\b|\bbg-|\btext-(?:ds|primary|muted)|\bborder-/);
   });
 });
+
+// story 5228 (AC7 «다른 기기에 바로 보인다»): the documents screen reads again when the window is shown again (visibility · focus) — never over words that are not saved, never a write, never a push
+describe('[SID:5228] AC7 shown again → read again', () => {
+  const listReads = () => asked.filter((a) => /^\/api\/docs\?project_id=[^&]+&limit=30/.test(a.url)).length;
+  const docReads = () => asked.filter((a) => a.url.includes('&slug=')).length;
+  const previewReads = () => asked.filter((a) => a.url.startsWith('/api/docs/preview')).length;
+  const makeVisible = () => Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  const shownAgain = async (how: 'visibility' | 'focus' = 'visibility') => {
+    makeVisible();
+    await act(async () => { if (how === 'visibility') document.dispatchEvent(new Event('visibilitychange')); else window.dispatchEvent(new Event('focus')); });
+    await settle();
+  };
+  const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, GAP_MS + 150)); }); };
+  /** the list and the document as one moving thing: `state.at` is what another device's save moved */
+  const answerMoving = () => {
+    const state = { content: '문서 본문 한 줄', at: '2026-12-22T00:00:00Z', paged: false, two: false, title: '계획 문서', folders: 0, dropFirst: false, holdMore: null as Promise<void> | null, hold: null as Promise<void> | null };
+    answerDocs();
+    const base = extra['/api/docs']!;
+    extra['/api/docs'] = (url, init) => {
+      const q = new URL(url, 'http://x').searchParams;
+      if (q.get('slug')) return json({ data: { id: DOC, title: state.title, slug: q.get('slug'), content: state.content, content_format: 'markdown', project_id: q.get('project_id'), updated_at: state.at } });
+      if (state.at === 'down') return json({ error: { code: 'refused' } }, 502);
+      if (state.paged && state.hold && !q.get('cursor')) { const hold = state.hold; state.hold = null; state.paged = true; return hold.then(() => json({ data: [docRow('PAGED-S', '검색된 문서')], meta: { hasMore: false, nextCursor: null } })); }
+      if (state.paged) {
+        const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...docRow(`PAGED-${from + i}`, `쪽 문서 ${from + i}`), slug: `paged-${from + i}`, updated_at: '2026-12-22T00:00:00Z' }));
+        const folders = Array.from({ length: state.folders }, (_, i) => ({ ...docRow(`FOLDER-${i}`, `폴더 ${i}`), is_folder: true }));
+        if (q.get('cursor')) {
+          const more = () => json({ data: rows(30, 2), meta: { hasMore: false, nextCursor: null } });
+          const heldMore = state.holdMore; if (heldMore) { state.holdMore = null; return heldMore.then(more); }
+          return more();
+        }
+        const first = [...folders, ...rows(0, 30 - state.folders)].filter((r) => !(state.dropFirst && r.id === 'PAGED-0'));
+        return json({ data: first, meta: { hasMore: true, nextCursor: 'c1' } });
+      }
+      const answer = () => (state.at === '2026-12-22T00:00:00Z' && !state.two ? base(url, init) : json({ data: [{ ...docRow(DOC, state.title), updated_at: state.at }, docRow(DOC2, '둘째 문서')], meta: { hasMore: false, nextCursor: null } }));
+      const hold = state.hold; if (hold) { state.hold = null; return hold.then(answer); }
+      return answer();
+    };
+    return state;
+  };
+  afterEach(() => { Reflect.deleteProperty(document, 'visibilityState'); });
+
+  it('⭐a list shown again is read again without a «loading» (a new document of another device appears), and the document in the reading pane is read again ONLY when the list says it changed', async () => {
+    const state = answerMoving();
+    await open('/chats'); await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    expect(text()).toContain('문서 본문 한 줄');
+    const lists = listReads(); const docs = docReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists + 1);
+    expect(docReads()).toBe(docs); // (the list says: unchanged → the pane is not disturbed)
+    await pause();
+    state.content = '다른 기기가 고친 본문'; state.at = '2026-12-22T00:10:00Z'; state.title = '다른 기기가 바꾼 제목';
+    await shownAgain('focus');
+    expect(listReads()).toBe(lists + 2);
+    expect(docReads()).toBe(docs + 1);
+    expect(text()).toContain('다른 기기가 고친 본문');
+    expect(document.querySelector('[data-testid="paired-docs-reading"]')!.textContent).toContain('다른 기기가 바꾼 제목'); // (the heading of the pane follows the rename)
+    expect(sent).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  }, 15_000);
+
+  it('⭐a list the person paged through (more pages loaded) keeps every page when shown again — the first page is only looked at to see what changed', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    expect(docRows().length).toBe(30);
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    expect(docRows().length).toBe(32);
+    const lists = listReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists + 1);
+    expect(docRows().length).toBe(32);
+    expect(document.querySelector('[data-testid="paired-docs-more"]')).toBeNull();
+  }, 15_000);
+
+  it('⭐a list with folders in it (folders are left out of the rows) is still known to be paged: two pages with fewer than a page of rows keep both when shown again', async () => {
+    const state = answerMoving(); state.paged = true; state.folders = 5;
+    await open('/chats'); await pressDocs();
+    expect(docRows().length).toBe(25);
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    expect(docRows().length).toBe(27);
+    await shownAgain();
+    expect(docRows().length).toBe(27);
+  }, 15_000);
+
+  it('⭐a list whose first page is still on its way (a search was just made) is not taken over by a quiet read when the window is shown again', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    const gate = later(); state.hold = gate.p; // (the search's first page is held)
+    const box = document.querySelector('[data-testid="paired-docs-search"]') as HTMLInputElement | null;
+    expect(box).not.toBeNull();
+    await writeInto(box!, '검색어');
+    await act(async () => { box!.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await settle();
+    const lists = listReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists); // (nothing is asked over the search that is on its way)
+    await act(async () => { gate.go(); }); await settle();
+    expect(document.querySelector('[data-testid="paired-docs-loading"]')).toBeNull();
+    expect(docRows().length).toBeGreaterThan(0);
+  }, 15_000);
+
+  it('⭐a «more» question that is on its way is not cancelled by a read when the window is shown again', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    const gate = later(); state.holdMore = gate.p;
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    const lists = listReads();
+    await shownAgain();
+    expect(listReads()).toBe(lists);
+    await act(async () => { gate.go(); }); await settle();
+    expect(docRows().length).toBe(32);
+  }, 15_000);
+
+  it('⭐an open document that is no longer on the first page of a paged list is read again (it is not «known» any more)', async () => {
+    const state = answerMoving(); state.paged = true;
+    await open('/chats'); await pressDocs();
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-more"]') as HTMLElement).click(); }); await settle();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    const reads = previewReads();
+    state.dropFirst = true;
+    await shownAgain();
+    expect(previewReads()).toBe(reads + 1);
+    expect(docRows().length).toBe(32);
+  }, 15_000);
+
+  it('⭐an answer of a list read that was started for document A does not remount document B, opened while it was on its way', async () => {
+    const state = answerMoving(); state.two = true;
+    await open('/chats'); await pressDocs();
+    await act(async () => { docRows()[0]!.click(); }); await settle();
+    const gate = later(); state.hold = gate.p; state.at = '2026-12-22T00:10:00Z'; // (the list will say: A changed)
+    await shownAgain();
+    await act(async () => { docRows()[1]!.click(); }); await settle(); // (B is opened while the list read is on its way)
+    const reads = previewReads();
+    await act(async () => { gate.go(); }); await settle();
+    expect(previewReads()).toBe(reads); // (a remount of B's pane would ask its preview again)
+  }, 15_000);
+
+  it('a read again that fails leaves the list as it was (no failure screen over a list that is there), and a window that is not visible reads nothing', async () => {
+    const state = answerMoving();
+    await open('/chats'); await pressDocs();
+    expect(docRows().map((r) => r.textContent)).toEqual(['계획 문서']);
+    const lists = listReads();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }); await settle();
+    expect(listReads()).toBe(lists);
+    state.at = 'down';
+    await shownAgain();
+    expect(listReads()).toBe(lists + 1);
+    expect(docRows().map((r) => r.textContent)).toEqual(['계획 문서']);
+    expect(document.querySelector('[data-testid="paired-docs-failed"]')).toBeNull();
+  }, 15_000);
+
+  it('visibility and focus that come together are one read (the burst counts once)', async () => {
+    answerMoving();
+    await open('/chats'); await pressDocs();
+    const lists = listReads();
+    makeVisible();
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }); await settle();
+    expect(listReads()).toBe(lists + 1);
+  });
+
+  it('⭐a CLEAN editor reads the document again and shows what another device saved; the next save goes from that new base', async () => {
+    const server = answerEdit();
+    await openEditor();
+    expect(docField('paired-doc-edit-content').value).toBe('문서 본문 한 줄');
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    const reads = docReads();
+    await shownAgain();
+    expect(docReads()).toBe(reads + 1);
+    expect(docField('paired-doc-edit-content').value).toBe('다른 기기가 쓴 본문');
+    expect(docField('paired-doc-edit-title').value).toBe('다른 기기의 제목');
+    expect(docField('paired-doc-edit-status').textContent).toBe('저장했어요');
+    await writeInto(docField('paired-doc-edit-content'), '그 위에 이어 쓴 글');
+    await until(() => patchesSent().length === 1);
+    expect((JSON.parse(patchesSent()[0]!.body ?? '{}') as { expected_updated_at?: string }).expected_updated_at).toBe(NEXT_AT);
+  }, 15_000);
+
+  it('⭐an editor with words that are not saved reads NOTHING when the window is shown again: the words stay (and the conflict, if any, comes the way it always did)', async () => {
+    const server = answerEdit({ patch: () => json({ error: { code: 'DOC_CONFLICT', current_updated_at: NEXT_AT } }, 409) });
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-content'), '쓰는 중인 글');
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    const reads = docReads(); const lists = listReads();
+    await shownAgain();
+    expect(docReads()).toBe(reads);
+    expect(listReads()).toBe(lists); // (the list behind an open editor is not read either: the editor is what is shown)
+    expect(docField('paired-doc-edit-content').value).toBe('쓰는 중인 글');
+    await until(() => document.querySelector('[data-testid="paired-doc-edit-banner"]')?.getAttribute('data-status') === 'conflict');
+    await pause();
+    await shownAgain('focus'); // (a conflict line is not «saved»: the person's own «load the latest» answers it — nothing is read over their words)
+    expect(docReads()).toBe(reads);
+    expect(docField('paired-doc-edit-content').value).toBe('쓰는 중인 글');
+  }, 20_000);
+
+  it('typing that starts while the read of «shown again» is on its way wins over what was read', async () => {
+    const server = answerEdit();
+    await openEditor();
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    const gate = later(); held.latest = gate.p;
+    await shownAgain();
+    await writeInto(docField('paired-doc-edit-content'), '그 사이에 친 글');
+    await act(async () => { gate.go(); }); await settle();
+    expect(docField('paired-doc-edit-content').value).toBe('그 사이에 친 글');
+  }, 15_000);
+
+  it('nothing is written or pushed by a read again: no write, no stream of its own', async () => {
+    const server = answerEdit();
+    await openEditor();
+    server.another('다른 기기의 제목', '다른 기기가 쓴 본문', NEXT_AT);
+    await shownAgain();
+    expect(sent).toEqual([]);
+    expect(notCarried()).toEqual([]);
+  }, 15_000);
+});
+

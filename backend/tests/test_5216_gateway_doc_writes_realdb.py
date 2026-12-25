@@ -291,3 +291,86 @@ async def test_14_the_servers_field_lists_are_the_allow_tables():
     assert DOC_CREATE_FIELDS == fields("POST", "/api/docs")
     assert DOC_PATCH_FIELDS == fields("PATCH", "/api/docs/{id}")
     assert DOC_COMMENT_FIELDS == fields("POST", "/api/docs/{id}/comments")
+
+
+# ── story 5228 (AC7 «다른 기기에 바로 보인다»): two connected windows on one doc, and a connected write seen by the person's own session ─────────────────────
+
+async def _second_window(w, s):
+    """a SECOND gateway session of the same person and project (another computer / the phone): its own binding, its own token"""
+    b2 = await _binding(w, org_id=s["org"], user_id=s["me"], project_id=s["p"])
+    return _token(s["me"], b2)
+
+
+async def test_17_two_windows_with_the_same_base_one_is_saved_and_the_other_gets_the_servers_409_nothing_of_it_written(monkeypatch):
+    import asyncio
+
+    from app.repositories.base import BaseRepository
+
+    s = await _docs_scene(); w = s["w"]
+    try:
+        tok2 = await _second_window(w, s)
+        base = (await _call(w, s["tok"], "GET", f"/api/v2/docs/{s['dp']}")).json()["updated_at"]
+        assert base
+        # one after the other: the first is saved, the second (the same base) is the 409 — the server's own code, carrying its own current stamp, which is the stored one
+        first = await _call(w, s["tok"], "PATCH", f"/api/v2/docs/{s['dp']}", json={"content": "window one", "expected_updated_at": base})
+        assert first.status_code == 200, first.text[:300]
+        second = await _call(w, tok2, "PATCH", f"/api/v2/docs/{s['dp']}", json={"content": "window two", "expected_updated_at": base})
+        assert second.status_code == 409, second.text[:300]
+        assert (await _row(w, s["dp"])).content == "window one"
+        stored = (await w.sql("SELECT updated_at FROM docs WHERE id = :i", i=s["dp"])).scalar_one()
+        err = second.json()["error"]
+        assert (err.get("code"), err.get("current_updated_at")) == ("DOC_CONFLICT", stored.isoformat()), second.text[:300]
+
+        # both at the SAME moment from a fresh base. A barrier right before the atomic write holds each request until BOTH have passed the quick pre-check (so neither could have been
+        # refused by it): what lets exactly one through is the server's atomic compare-and-set alone
+        base2 = (await _call(w, s["tok"], "GET", f"/api/v2/docs/{s['dp']}")).json()["updated_at"]
+        arrived, gate = [], asyncio.Event()
+        original = BaseRepository.update_with_cas
+
+        async def meet(self, *args, **kwargs):
+            arrived.append(1)
+            if len(arrived) >= 2:
+                gate.set()
+            await asyncio.wait_for(gate.wait(), timeout=20)
+            return await original(self, *args, **kwargs)
+
+        monkeypatch.setattr(BaseRepository, "update_with_cas", meet)
+        a, b = await asyncio.gather(
+            _call(w, s["tok"], "PATCH", f"/api/v2/docs/{s['dp']}", json={"content": "together one", "expected_updated_at": base2}),
+            _call(w, tok2, "PATCH", f"/api/v2/docs/{s['dp']}", json={"content": "together two", "expected_updated_at": base2}),
+        )
+        assert len(arrived) == 2                                   # both reached the atomic write: the race was real, not two requests that happened to queue
+        assert sorted((a.status_code, b.status_code)) == [200, 409], (a.status_code, a.text[:200], b.status_code, b.text[:200])
+        winner, loser = (("together one", b) if a.status_code == 200 else ("together two", a))
+        assert (await _row(w, s["dp"])).content == winner
+        assert loser.json()["error"]["code"] == "DOC_CONFLICT"
+    finally:
+        await _close(s["engine"], w)
+
+
+async def test_18_what_a_connected_window_writes_is_what_the_persons_own_session_reads_next_with_a_new_stamp():
+    s = await _docs_scene(); w = s["w"]
+    try:
+        human = await _person(w, s)
+
+        async def read(doc):
+            r = await w.client.get(f"/api/v2/docs/{doc}", headers={"Authorization": f"Bearer {human}"})
+            assert r.status_code == 200, r.text[:200]
+            return r.json()
+
+        before = await read(s["dp"])
+        r = await _call(w, s["tok"], "PATCH", f"/api/v2/docs/{s['dp']}", json={"title": "from the second computer", "content": "hello from the window", "expected_updated_at": before["updated_at"]})
+        assert r.status_code == 200, r.text[:300]
+        after = await read(s["dp"])
+        assert (after["title"], after["content"]) == ("from the second computer", "hello from the window")
+        from datetime import datetime
+        assert datetime.fromisoformat(after["updated_at"]) > datetime.fromisoformat(before["updated_at"])       # the next write of the person's own window starts from THIS (later) stamp
+        # a doc CREATED in the window is readable by the person's own session, and shows in the project's list
+        made = await _call(w, s["tok"], "POST", "/api/v2/docs", json=_body(s, content="new from the window"))
+        assert made.status_code == 201, made.text[:300]
+        got = await read(made.json()["id"])
+        assert got["content"] == "new from the window" and got["project_id"] == str(s["p"])
+        listed = await w.client.get(f"/api/v2/docs?project_id={s['p']}", headers={"Authorization": f"Bearer {human}"})
+        assert made.json()["id"] in {x["id"] for x in listed.json()["data"]}
+    finally:
+        await _close(s["engine"], w)
