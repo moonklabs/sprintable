@@ -73,11 +73,21 @@ describe('chat add — the page carries the ask and the answer (story 5227 · go
     expect(refused.requests).toHaveLength(0); // the fingerprint was refused: nothing went to the server, nothing was looked for
   });
 
-  it('the POST and every look carry the screen\'s signal (an abort ends a request in flight); the DELETE does not (it runs after the abort)', async () => {
+  it('the screen leaving while the POST is out: no look, the row the POST made is deleted, the shell drops its key', async () => {
+    const ctl = new AbortController();
+    const w = world({});
+    const base = w.deps.fetch!;
+    w.deps.fetch = async (url, init) => { const r = await base(url, init); if ((init?.method ?? 'GET') === 'POST') ctl.abort(); return r; };
+    expect(await runChatAdd(SETUP, w.deps, ctl.signal)).toEqual({ kind: 'cancelled' });
+    expect(w.requests.map((r) => `${r.method} ${r.url.endsWith(SERVER_ID) ? 'row' : 'computer'}`)).toEqual(['POST computer', 'DELETE row']);
+    expect(types(w)).toEqual(['chat_add.ask', 'chat_add.end']);
+  });
+
+  it('every look carries the screen\'s signal (an abort ends a request in flight); the DELETE does not (it runs after the abort)', async () => {
     const ctl = new AbortController();
     const w = world({ gets: [json(200, { state: 'delivered', code: null, envelope: null }), json(200, { state: 'done', code: null, envelope: ANSWER })] });
     await runChatAdd(SETUP, w.deps, ctl.signal);
-    for (const r of w.requests) expect(r.signal).toBe(ctl.signal);
+    for (const r of w.requests.filter((x) => x.method === 'GET')) expect(r.signal).toBe(ctl.signal);
     const left = new AbortController();
     const w2 = world({ onWait: () => left.abort() });
     await runChatAdd(SETUP, w2.deps, left.signal);

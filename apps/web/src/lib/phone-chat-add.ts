@@ -101,7 +101,7 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
 
     let serverId: string;
     try {
-      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }), signal });
+      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }) }) // (not bound to the screen: a post that already left must come back with its id so a row it made can be deleted);
       if (!res.ok) {
         if (res.status === 401) return { kind: 'signed_out' };
         if (res.status === 429) return { kind: 'busy' };
@@ -115,10 +115,9 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
       const made = (await res.json()) as { command_id?: unknown };
       if (typeof made.command_id !== 'string' || made.command_id === '') return { kind: 'failed' };
       serverId = made.command_id;
-    } catch { return { kind: signal.aborted ? 'cancelled' : 'failed' }; } // (an abort in flight ends the post: the row, if the server made one, ends by its own 120 s)
-    if (signal.aborted) return { kind: 'cancelled' };
+    } catch { return { kind: signal.aborted ? 'cancelled' : 'failed' }; }
 
-    try { deps.onPhase?.('waiting'); } catch { /* the screen's own failure */ }
+    if (!signal.aborted) { try { deps.onPhase?.('waiting'); } catch { /* the screen's own failure */ } } // (a screen that left while the post was out: no wait, the row just made goes in the cleanup below)
     const url = `/api/desktop/computers/${setupId}/chat-add/${serverId}`;
     let read = false; // the server hands the answer over ONCE and deletes it on reading — a row that was read needs no DELETE
     try {
