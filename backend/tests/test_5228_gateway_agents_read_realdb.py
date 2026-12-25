@@ -13,6 +13,7 @@ import json
 import uuid
 
 import pytest
+from sqlalchemy import text
 
 from tests.test_5216_gateway_session_realdb import (  # noqa: F401  (fixtures + helpers of the session test)
     GOOD, _binding, _close, _dispose_global_engine_after_test, _no_rate_limit, _origin, _project, _token, _word, _world, anyio_backend, pytestmark,
@@ -54,6 +55,13 @@ async def _scene(*, bound_project=False, role="member"):
     colleague = await w.add_member(org_id, role="member", name="Colleague Person")
     colleague_mail = (await w.sql("SELECT email FROM users WHERE id = :u", u=colleague)).scalar_one()
     p, q = await _project(w, org_id, member_user=me), await _project(w, org_id, member_user=me)
+    # the two people hold a seat on P (and the person on Q too) the way a team does — a `team_members` view line each — so that the list of a project has PEOPLE in it to leave out
+    from app.models.project_access import ProjectAccess
+
+    async with w.Session() as s:
+        await s.execute(text("UPDATE project_access SET member_id = org_member_id WHERE project_id IN (:p, :q)"), {"p": p, "q": q})
+        s.add(ProjectAccess(project_id=p, org_member_id=await _seat(w, org_id, colleague), member_id=await _seat(w, org_id, colleague), permission="granted", role="member"))
+        await s.commit()
     a1 = await _agent(w, org_id, project=p, name="Agent One", connected=True)
     a2 = await _agent(w, org_id, project=q, name="Agent Two")
     a3 = await _agent(w, org_id, project=None, name="Agent Three", secret=False)
@@ -118,6 +126,8 @@ async def test_03_each_entry_is_the_ten_cells_and_nothing_else_no_setting_no_web
             one = next(x for x in r.json() if x["id"] == str(sc["a1"]))
             assert (one["name"], one["type"], one["agent_role"], one["is_active"], one["verified"]) == ("Agent One", "agent", "developer", True, True), one
             assert one["presence_status"] in ("online", "idle", "offline")
+            others = [x for x in r.json() if x["id"] != str(sc["a1"])]
+            assert all(x["verified"] is False for x in others), others                       # only the agent that has connected says so
             for secret in (SECRET_HOOK, SECRET_CONFIG, "agent_config", "webhook", "created_by", "device_name", "active_story", "user_id", sc["colleague_mail"]):
                 assert secret not in r.text, secret
             d = await _call(w, sc["tok"], "GET", f"/api/v2/team-members/{sc['a1']}")
