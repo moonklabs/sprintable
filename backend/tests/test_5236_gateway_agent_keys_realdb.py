@@ -254,7 +254,18 @@ async def test_09_ending_a_key_takes_the_phones_yes_to_that_very_key_and_leaves_
         assert str(key.id) not in await _live(sc, sc["a_p"])
         done = await _row(sc, handle)
         assert done.op == gso.OP_REVOKE and done.key_id == key.id and done.result_key_id == key.id and done.keys_ended == 1 and done.consumed_at is not None, "the request row is the audit line"
-        assert (await _call(w, tok, "DELETE", f"{url}?request_handle={handle}")).status_code == 403, "the yes is spent once"
+        assert (await _call(w, tok, "DELETE", f"{url}?request_handle={handle}")).status_code == 404, "the key is ended: no key to end (the yes is not even read)"
+        before = (await w.sql("SELECT revoked_at FROM agent_api_keys WHERE id = :i", i=key.id)).scalar_one()
+        again = await _call(w, tok, "DELETE", url)
+        assert again.status_code == 404, "an ended key asks no phone for nothing"
+        assert (await w.sql("SELECT count(*) FROM gateway_secret_op_requests WHERE binding_id = :b", b=sc["b"][0])).scalar_one() == 1, "no second request"
+        assert (await w.sql("SELECT revoked_at FROM agent_api_keys WHERE id = :i", i=key.id)).scalar_one() == before, "the end time is not written over"
+        other = await _make_key(sc, sc["a_p"])
+        bad = await _call(w, tok, "DELETE", f"{_keys_url(sc['a_p'])}/{other.id}?request_handle=not-a-handle")
+        assert (bad.status_code, _word(bad)) == (403, gso.NOT_AUTHORIZED), "a handle of a wrong form opens nothing"
+        posted = await _ask(sc, sc["a_p"], _body(handle="XYZ"), tok)
+        assert (posted.status_code, _word(posted)) == (403, gso.NOT_AUTHORIZED)
+        assert sorted(await _live(sc, sc["a_p"])) == sorted([str(wrong.id), str(other.id)]), "nothing was made or ended by the refused tries"
     finally:
         await _close(sc["engine"], w)
 
@@ -306,3 +317,18 @@ async def test_12_the_system_publisher_is_no_agent_to_make_or_end_a_key_for_even
         assert (await _call(w, tok, "GET", _keys_url(sc["a_p"]))).status_code == 200, "the list is a read and stays open"
     finally:
         await _close(sc["engine"], w)
+
+
+def test_13_a_persons_call_never_reads_the_handle_and_a_wrong_form_there_is_no_new_refusal():
+    """codex round 1 (LOW): the form of `request_handle` is judged on the gateway branch only — the schema and the DELETE query take any text, so a person's call that happens to carry the word is as it was"""
+    from app.main import app
+    from app.schemas.api_key import CreateApiKeyRequest
+
+    assert CreateApiKeyRequest(expires_at=None, request_handle="not-a-handle").request_handle == "not-a-handle"
+    route = next(r for r in app.routes if getattr(r, "path", None) == "/api/v2/agents/{agent_id}/api-keys/{key_id}" and "DELETE" in r.methods)
+    q = next(p for p in route.dependant.query_params if p.name == "request_handle")
+    assert not q.field_info.metadata, "no pattern, no length: the person's route has no new 422"
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "app" / "routers" / "api_keys.py").read_text()
+    person = src.split("await assert_agent_owner_mutable(agent_id, session, org_id, uuid.UUID(auth.user_id))")[1].split("@router")[0]
+    assert "request_handle" not in person, "the person's own path never reads the field"

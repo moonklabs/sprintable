@@ -167,7 +167,7 @@ async def create_agent_api_key(
 async def revoke_agent_api_key(
     agent_id: uuid.UUID,
     key_id: uuid.UUID,
-    request_handle: str | None = Query(default=None, pattern=r"^[0-9a-f]{32}$"),     # story 5236: the retry of a connected computer names the request the owner's phone said yes to (a person's call ignores it)
+    request_handle: str | None = Query(default=None),     # story 5236: the retry of a connected computer names the request the owner's phone said yes to (a person's call ignores it)
     session: AsyncSession = Depends(get_db),
     auth: AuthContext = Depends(get_current_user_or_gateway),
     org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),

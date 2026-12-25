@@ -10,6 +10,7 @@ before that transaction commits, and a failure anywhere gives the approval back.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
@@ -40,6 +41,15 @@ async def _before(db: AsyncSession, auth: GatewayAuth, org_id: uuid.UUID, agent_
         await assert_agent_owner_mutable(agent_id, db, org_id, owner)
     else:
         await assert_agent_owner(agent_id, db, org_id, owner)
+
+
+_HANDLE = re.compile(r"[0-9a-f]{32}")
+
+
+def _handle_form(request_handle: str | None) -> None:
+    """a handle of a wrong form opens nothing — the same word as a handle nobody asked for (the form is judged here, on the gateway branch: a person's call never reads the field)"""
+    if request_handle is not None and not _HANDLE.fullmatch(request_handle):
+        raise HTTPException(status_code=403, detail=gso.NOT_AUTHORIZED)
 
 
 def _no_store(response: Response) -> None:
@@ -75,6 +85,7 @@ async def issue_key(
 ) -> ApiKeyCreatedResponse:
     """A2 — make a key (= replace: every live key of the agent ends in the same transaction)"""
     await _before(db, auth, org_id, agent_id, mutable=True)
+    _handle_form(request_handle)
     if request_handle is None:
         await _ask(db, auth, op=gso.OP_ISSUE, agent_id=agent_id, tool_scope=scope, expires_at=expires_at)
     try:
@@ -103,9 +114,10 @@ async def revoke_key(
 ) -> dict:
     """A3 — end one key of the agent (the owner's phone says yes to this very key)"""
     await _before(db, auth, org_id, agent_id, mutable=True)
+    _handle_form(request_handle)
     key = await repo.get(key_id)
-    if key is None or key.team_member_id != agent_id:
-        raise HTTPException(status_code=404, detail="API key not found for this agent")      # (the same 404 as a key of an agent outside the binding: that agent was already «no agent» above)
+    if key is None or key.team_member_id != agent_id or key.revoked_at is not None:
+        raise HTTPException(status_code=404, detail="API key not found for this agent")      # (the same 404 as a key of an agent outside the binding: that agent was already «no agent» above · a key already ended is no key to end: no phone is asked for nothing, and its end time is not written over)
     if request_handle is None:
         await _ask(db, auth, op=gso.OP_REVOKE, agent_id=agent_id, key_id=key_id)
     await acquire_agent_mutation_lock(db, agent_id)
