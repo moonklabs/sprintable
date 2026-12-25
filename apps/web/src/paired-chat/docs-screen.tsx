@@ -4,7 +4,7 @@
 // `GET /api/projects`), a search, the list (`GET /api/docs?project_id=…`) and the reading view the chat already uses for a document (`EntityPreviewModal`, which asks the preview and the document of that project).
 // What it writes (story 5228 AC7): a document's title and Markdown text (`doc-edit.tsx` → `PATCH /api/docs/{id}`) and a new document (`POST /api/docs`: a title in the project shown). No reorder, no share, no delete,
 // no comment. Every request is a row of the allow table (contracts/wp-gateway-allow-v1.json); a refusal says so in one line and offers to ask again.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
@@ -18,6 +18,7 @@ import { parseCursorMeta } from '@/lib/pagination';
 import { ChatOnlyDocOpenProvider } from '@/lib/chat-only-screen';
 import { claimLinks } from './link-claims';
 import { DocEdit, DOC_BODY_MAX, bodyBytes } from './doc-edit';
+import { useWhenShownAgain } from './shown-again';
 
 interface ProjectEntry { id: string; name: string }
 interface DocEntry { id: string; title: string; slug: string; is_folder?: boolean; updated_at?: string }
@@ -62,9 +63,18 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
   }, []);
   useEffect(() => { if (projectId === null) void askProjects(); }, [projectId, askProjects]);
 
-  const ask = useCallback(async (project: string, q: string, cursor: string | null) => {
+  const seen = useRef<Map<string, string>>(new Map()); // the `updated_at` of each row of the first page, as the list last said it
+  const names = useRef<Map<string, string>>(new Map()); // the title of each row of the first page, as the list last said it (the reading pane's heading is the list's word, not its own)
+  const paging = useRef(0); // «more» questions that are on their way (a quiet read does not start over them: both share `seq`)
+  const deep = useRef(false); // more than the first page of the list is loaded (counted on the pages, not on the rows: folders are left out of the rows)
+  /**
+   * `quiet` = a read again of a screen that is already shown: no «loading», and a failed read leaves the list as it was. `'peek'` = the person has loaded more pages than the first: the first page is read only to see which documents changed —
+   * the list (its rows · its «more» · its place) is not touched.
+   */
+  const ask = useCallback(async (project: string, q: string, cursor: string | null, quiet: false | 'show' | 'peek' = false): Promise<Map<string, string> | null> => {
     const mine = ++seq.current;
-    if (!cursor) setDocs({ state: 'loading' });
+    if (cursor) paging.current += 1;
+    if (!cursor && !quiet) { deep.current = false; setDocs({ state: 'loading' }); } // (a first page asked for on its own: nothing deeper is loaded any more)
     try {
       const params = new URLSearchParams({ project_id: project, limit: String(PAGE) });
       if (q) params.set('q', q);
@@ -73,13 +83,20 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as { data?: DocEntry[]; meta?: { hasMore?: boolean; nextCursor?: string | null } | null };
       if (!Array.isArray(body.data)) throw new Error('shape');
-      if (mine !== seq.current) return; // a later question has taken its place
+      if (mine !== seq.current) return null; // a later question has taken its place
       const rows = body.data.filter((d) => !d.is_folder);
-      setDocs((was) => ({ state: 'ready', value: cursor && was.state === 'ready' ? [...was.value, ...rows] : rows }));
+      const was = new Map(seen.current);
+      const fresh = rows.flatMap((d) => (typeof d.updated_at === 'string' ? [[d.id, d.updated_at] as [string, string]] : []));
+      if (!cursor) { seen.current = new Map(fresh); names.current = new Map(rows.flatMap((d) => (typeof d.title === 'string' ? [[d.id, d.title] as [string, string]] : []))); } // (the first page's membership is replaced: a document that is no longer on it is no longer «known»)
+      if (quiet === 'peek') return was;
+      deep.current = cursor !== null;
+      setDocs((had) => ({ state: 'ready', value: cursor && had.state === 'ready' ? [...had.value, ...rows] : rows }));
       const page = parseCursorMeta(body.meta, 'paired-docs');
       setMore(page.hasMore && page.nextCursor !== null);
       setNext(page.nextCursor);
-    } catch { if (mine === seq.current) setDocs({ state: 'failed' }); }
+      return was;
+    } catch { if (mine === seq.current && !quiet) setDocs({ state: 'failed' }); return null; }
+    finally { if (cursor) paging.current -= 1; }
   }, []);
   useEffect(() => { if (chosen) { setOpen(null); setEditing(false); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
 
@@ -93,6 +110,27 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
     openDoc(name, null);
     return true;
   }), [openDoc]);
+
+  // story 5228 (AC7 «다른 기기에 바로 보인다»): shown again → the list is read again (quietly), and so is the document that is open in the reading pane when the list says it changed (or does not know it). While the editor is open it
+  // reads for itself (and never over unsaved words); nothing here pushes: another device's save is seen at the next time this window is looked at.
+  const now = useRef({ chosen, asked, open, editing, ready: false });
+  useLayoutEffect(() => { now.current = { chosen, asked, open, editing, ready: docs.state === 'ready' }; }); // (layout: before any answer that arrives after this render can look at it)
+  useWhenShownAgain(() => {
+    const at = now.current;
+    if (!at.chosen || at.editing || !at.ready || paging.current > 0 || projects.state !== 'ready') return; // (a list that is still loading or failed is the person's own «again» to press, not a quiet read's)
+    const shown = at.open;
+    void ask(at.chosen, at.asked, null, deep.current ? 'peek' : 'show').then((was) => {
+      const cur = now.current;
+      // (what is shown NOW decides: choosing another project or search closes the document, opening another replaces it — then this answer is no business of the pane)
+      if (!shown || !was || cur.open?.id !== shown.id) return;
+      const before = was.get(shown.id); const after = seen.current.get(shown.id);
+      if (before === undefined || after === undefined || before !== after) {
+        const name = names.current.get(shown.id); // (renamed elsewhere: the heading follows)
+        if (name !== undefined) setOpen((o) => (o && o.id === shown.id && o.title !== name ? { ...o, title: name } : o));
+        setReadKey((k) => k + 1);
+      }
+    });
+  });
 
   const onSearch = (e: FormEvent) => { e.preventDefault(); setAsked(typed.trim()); };
 
