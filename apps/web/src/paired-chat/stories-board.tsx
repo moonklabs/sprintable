@@ -46,7 +46,7 @@ function Card({ story, onOpen, untitled }: { story: BoardStory; onOpen: () => vo
       {...listeners}
       onClick={onOpen}
       style={transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined}
-      className={cn('flex w-full min-w-0 flex-col gap-1 rounded-ds-control border border-ds-line bg-ds-surface px-3 py-2 text-left text-ds-body text-ds-ink', isDragging && 'relative z-10 shadow-lg opacity-90')}
+      className={cn('flex w-full min-w-0 flex-col gap-1 rounded-ds-control border border-ds-line bg-ds-surface px-3 py-2 text-left touch:min-h-ds-touch text-ds-body text-ds-ink', isDragging && 'relative z-10 opacity-90 ring-2 ring-ds-action')}
       data-testid="paired-board-card"
       data-story-id={story.id}
     >
@@ -63,7 +63,7 @@ function ColumnBox({ id, label, count, more, children }: { id: string; label: st
       <h3 className={cn('m-0 flex items-center justify-between px-1 text-ds-body font-semibold', STORY_STATUS_STYLE[id] ?? 'text-ds-ink-3')}>
         <span>{label}</span><span className="text-ds-small font-normal text-ds-ink-3" data-testid="paired-board-count">{count}{more ? '+' : ''}</span>
       </h3>
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">{children}</div>
+      <div className="focus-inset flex min-h-0 flex-col gap-2 overflow-y-auto">{children}</div>
     </section>
   );
 }
