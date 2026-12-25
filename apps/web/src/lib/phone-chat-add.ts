@@ -101,10 +101,10 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
     pressKey = asked.command_id; const envelope = asked.envelope;
     if (signal.aborted) return { kind: 'cancelled' }; // the screen went while the fingerprint window was open: nothing was posted
 
-    let serverId: string;
-    const postEnd = new AbortController(); const postTimer = setTimeout(() => postEnd.abort(), postMs);
-    try {
-      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }), signal: postEnd.signal }) // (its own end, not the screen's: a post that already left must come back with its id so a row it made can be deleted);
+    // the POST, the status and the id it made — the WHOLE of it (headers and body) is bounded by its own end, not the screen's: a post that already left must come back with its id so a row it made can be deleted
+    const postEnd = new AbortController(); let postTimer: ReturnType<typeof setTimeout> | undefined;
+    const posted = async (): Promise<{ id: string } | { kind: ChatAddOutcome['kind'] }> => {
+      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }), signal: postEnd.signal });
       if (!res.ok) {
         if (res.status === 401) return { kind: 'signed_out' };
         if (res.status === 429) return { kind: 'busy' };
@@ -116,8 +116,14 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
         return { kind: res.status === 404 ? 'not_supported' : 'failed' };
       }
       const made = (await res.json()) as { command_id?: unknown };
-      if (typeof made.command_id !== 'string' || made.command_id === '') return { kind: 'failed' };
-      serverId = made.command_id;
+      return typeof made.command_id === 'string' && made.command_id !== '' ? { id: made.command_id } : { kind: 'failed' };
+    };
+    let serverId: string;
+    try {
+      const timedOut = new Promise<{ kind: ChatAddOutcome['kind'] }>((resolve) => { postTimer = setTimeout(() => { postEnd.abort(); resolve({ kind: 'failed' }); }, postMs); });
+      const got = await Promise.race([posted(), timedOut]);
+      if ('kind' in got) return signal.aborted && got.kind === 'failed' ? { kind: 'cancelled' } : got;
+      serverId = got.id;
     } catch { return { kind: signal.aborted ? 'cancelled' : 'failed' }; } finally { clearTimeout(postTimer); } // (a post that never came back has no id: a row it made ends by the server's own 120 s)
 
     if (!signal.aborted) { try { deps.onPhase?.('waiting'); } catch { /* the screen's own failure */ } } // (a screen that left while the post was out: no wait, the row just made goes in the cleanup below)
@@ -136,7 +142,7 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
           if (!got.ok) continue; // a look that failed (a «too fast» 429 · a 5xx) is not an end
           r = (await got.json()) as typeof r;
         } catch { continue; }
-        if (isObj(r.envelope) && signal.aborted) { read = true; return { kind: 'cancelled' }; } // (the screen went while the look was out: the answer is not handed to the shell)
+        if (isObj(r.envelope) && (signal.aborted || now() >= deadline || Date.now() >= realDeadline)) { read = true; return { kind: signal.aborted ? 'cancelled' : 'timed_out' }; } // (a look that came back after the screen left or after the 120 s: the answer is not handed to the shell) // (the screen went while the look was out: the answer is not handed to the shell)
         if (isObj(r.envelope)) {
           read = true; handedOver = true;
           const done = await callBoxed(call, 'chat_add.answer', { setup_id: setupId, command_id: pressKey, envelope: r.envelope }, CHAT_ADD_CALL_MS);

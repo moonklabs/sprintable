@@ -97,6 +97,21 @@ describe('chat add — the page carries the ask and the answer (story 5227 · go
     }
   });
 
+  it('a POST whose headers came but whose body never ends is bounded too (the limit covers the whole post)', async () => {
+    const w = world({}); w.deps.limits = { postMs: 30 };
+    w.deps.fetch = async (url, init) => { w.requests.push({ method: init?.method ?? 'GET', url, signal: init?.signal }); return { ok: true, status: 201, json: () => new Promise(() => {}) } as unknown as Response; };
+    expect(await runChatAdd(SETUP, w.deps, new AbortController().signal)).toEqual({ kind: 'failed' });
+    expect(types(w)).toEqual(['chat_add.ask', 'chat_add.end']); expect(w.requests.map((r) => r.method)).toEqual(['POST']);
+  });
+
+  it('a look that comes back after the 120 seconds does not hand its answer to the shell', async () => {
+    const w = world({ waitMs: 5000 });
+    const base = w.deps.fetch!;
+    w.deps.fetch = async (url, init) => { if ((init?.method ?? 'GET') === 'GET') { w.clock.t += 60_000; return json(200, { state: 'done', code: null, envelope: ANSWER }); } return base(url, init); };
+    expect(await runChatAdd(SETUP, w.deps, new AbortController().signal)).toEqual({ kind: 'timed_out' });
+    expect(types(w)).toEqual(['chat_add.ask', 'chat_add.end']);
+  });
+
   it('every look carries the screen\'s signal (an abort ends a request in flight); the DELETE does not (it runs after the abort)', async () => {
     const ctl = new AbortController();
     const w = world({ gets: [json(200, { state: 'delivered', code: null, envelope: null }), json(200, { state: 'done', code: null, envelope: ANSWER })] });
