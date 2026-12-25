@@ -70,13 +70,20 @@ async def test_03_a_whole_organization_binding_counts_the_persons_own_rooms_of_t
         await _line(w, s["r3"], s["mate_seat"], "in r3")
         await _line(w, s["r4"], s["mate_seat"], "in r4, the person is not there")
         assert _count(await _call(w, whole, "GET", URL)) == 3              # R1 · R2 · R3 (the person's own rooms of the bound organization); R4 is not the person's
-        # another organization of the same person: its rooms are not counted (the binding's organization only)
+        # ANOTHER organization the same person is a member of (a seat of their own there, a room with a line waiting): not counted — a seat belongs to ONE organization, so the other's room is not the person's room here (the `scope_org_id` filter says it a second time; no test can tell the two apart, so it is named as defence in depth)
+        from app.models.member import Member
+        from app.models.project import OrgMember
+
         other_owner, _email, other_org = await w.person(org=True)
-        other_seat = await _seat(w, other_org, other_owner)
         mate2 = await w.add_member(other_org, role="member", name="Mate2")
         mate2_seat = await _seat(w, other_org, mate2)
-        r5 = await _room(w, other_org, None, [other_seat, mate2_seat], title="R5")
-        await _line(w, r5, mate2_seat, "in another organization")
+        my_other_seat = uuid.uuid4()
+        async with w.Session() as sess:
+            sess.add(OrgMember(id=my_other_seat, org_id=other_org, user_id=s["me"], role="member"))
+            sess.add(Member(id=my_other_seat, org_id=other_org, type="human", user_id=s["me"], name="Me elsewhere"))
+            await sess.commit()
+        r5 = await _room(w, other_org, None, [my_other_seat, mate2_seat], title="R5")
+        await _line(w, r5, mate2_seat, "waiting in another organization")
         assert _count(await _call(w, whole, "GET", URL)) == 3
     finally:
         await _close(s["engine"], w)
