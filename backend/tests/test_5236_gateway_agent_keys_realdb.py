@@ -289,3 +289,20 @@ async def test_11_the_key_routes_spend_an_approval_and_never_give_one_or_list_th
     tree = ast.parse(src)
     named = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     assert not {"ensure_creator_allowlisted", "AgentMessageAllowlist", "agent_message_allowlist"} & named, "C8: a connected computer's make never touches the allow-list (in code, not in a note)"
+
+
+async def test_12_the_system_publisher_is_no_agent_to_make_or_end_a_key_for_even_with_the_owners_say():
+    """the person's own rule (`assert_agent_owner_mutable`, 409 `SYSTEM_PUBLISHER_RESERVED`) is the connected computer's too — and it answers BEFORE a request is made, so no phone is ever asked for it"""
+    sc = await _scene(); w = sc["w"]
+    try:
+        key = await _make_key(sc, sc["a_p"])
+        await w.sql("UPDATE members SET runtime_type = 'system-publisher' WHERE id = :a", a=sc["a_p"])
+        tok = _token(sc["me"], sc["b"])
+        r = await _ask(sc, sc["a_p"], _body(), tok)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "SYSTEM_PUBLISHER_RESERVED", r.text[:300]
+        d = await _call(w, tok, "DELETE", f"{_keys_url(sc['a_p'])}/{key.id}")
+        assert d.status_code == 409 and d.json()["error"]["code"] == "SYSTEM_PUBLISHER_RESERVED", d.text[:300]
+        assert (await w.sql("SELECT count(*) FROM gateway_secret_op_requests WHERE binding_id = :b", b=sc["b"][0])).scalar_one() == 0, "no request, so no phone is asked"
+        assert (await _call(w, tok, "GET", _keys_url(sc["a_p"]))).status_code == 200, "the list is a read and stays open"
+    finally:
+        await _close(sc["engine"], w)
