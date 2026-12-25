@@ -46,7 +46,7 @@ def test_the_guard_would_catch_a_table_added_without_a_decision():
 
 def test_the_decisions_are_one_of_three_words_and_cover_the_34_tables_measured():
     assert set(ar.AGENT_TABLE_POLICY.values()) == {"strip", "keep", "other"}
-    assert len(ar.AGENT_TABLE_POLICY) == 35, "the policy covers the 35 tables (33 measured after 6096 + wp_exchange_ids and wp_sessions of story 5153) — a new table adds one line and this number"
+    assert len(ar.AGENT_TABLE_POLICY) == 36, "the policy covers the 36 tables (33 measured after 6096 + wp_exchange_ids and wp_sessions of story 5153 + gateway_secret_op_requests of story 5236) — a new table adds one line and this number"
 
 
 def test_the_po_rulings_are_in_the_lists():
@@ -55,6 +55,7 @@ def test_the_po_rulings_are_in_the_lists():
     assert {"agent_sessions", "agent_session_memories", "agent_long_term_memories"} <= strip                    # Q3
     assert {"desktop_changes_reads", "desktop_capability_rejections"} <= strip and "desktop_sessions" in keep     # Q4 (+ its exception: the permission-widened trail)
     assert {"agent_runs", "agent_audit_logs", "member_identity_aliases"} <= keep                                    # Q1 and the id → name copy
+    assert "gateway_secret_op_requests" in keep                                                                     # story 5236: a record of a secret operation asked and approved (no secret in it), not live surface
 
 
 def test_the_keys_are_deleted_last_and_every_strip_table_has_a_step():

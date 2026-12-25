@@ -17,6 +17,8 @@ import { fetchWithAuth } from '@/lib/db/client';
 import { parseCursorMeta } from '@/lib/pagination';
 import { ChatOnlyDocOpenProvider } from '@/lib/chat-only-screen';
 import { claimLinks } from './link-claims';
+import { useOpenRequest, type OpenRequest } from './open-request';
+import { PairedSearchButton } from './search-context';
 import { DocEdit, DOC_BODY_MAX, bodyBytes } from './doc-edit';
 import { useWhenShownAgain } from './shown-again';
 
@@ -98,10 +100,21 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
     } catch { if (mine === seq.current && !quiet) setDocs({ state: 'failed' }); return null; }
     finally { if (cursor) paging.current -= 1; }
   }, []);
-  useEffect(() => { if (chosen) { setOpen(null); setEditing(false); void ask(chosen, asked, null); } }, [chosen, asked, ask]);
+  const wanted = useRef<Shown | null>(null); // (a result of the window's search, of ANOTHER project than the one shown: opened once the list has moved to that project)
+  useEffect(() => {
+    if (!chosen) return;
+    setOpen(wanted.current); setEditing(false); wanted.current = null;
+    void ask(chosen, asked, null);
+  }, [chosen, asked, ask]);
 
   // a link to a document in a body, and a chip of a document in a body, open in this pane
   const openDoc = useCallback((idOrSlug: string, title: string | null) => { setEditing(false); setOpen({ id: idOrSlug, title }); }, []);
+  // a document picked in the window's search opens in this pane (its project first, when it is not the one shown)
+  const onOpenRequest = useCallback((r: OpenRequest) => {
+    if (r.projectId !== now.current.chosen) { wanted.current = { id: r.id, title: r.title }; setChosen(r.projectId); setAsked(''); setTyped(''); return; }
+    openDoc(r.id, r.title);
+  }, [openDoc]);
+  useOpenRequest('doc', onOpenRequest);
   useEffect(() => claimLinks((u) => {
     const slug = DOC_LINK.exec(u.pathname)?.[1];
     if (!slug) return false;
@@ -167,11 +180,13 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
     <div className="flex min-h-0 min-w-0 flex-1" data-testid="paired-docs">
       {/* on a phone the reading view takes the screen and «목록으로» is the way back (the pane's ✕ is for the wide screen); from lg up the list stays beside it */}
       <section aria-label={t('chatOnlyDocsList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
+        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">
         {projects.value.length > 1 ? (
           <NativeSelect aria-label={t('chatOnlyDocsProject')} value={chosen} onChange={(e) => { setChosen(e.target.value); setAsked(''); setTyped(''); }} data-testid="paired-docs-project">
             {projects.value.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </NativeSelect>
         ) : <p className="m-0 truncate text-ds-small text-ds-ink-2" data-testid="paired-docs-project-name">{projects.value[0]!.name}</p>}
+        </div><PairedSearchButton /></div>
         {making ? (
           <form onSubmit={(e) => { void makeDoc(e); }} className="flex flex-col gap-2" data-testid="paired-docs-new-form">
             <Input aria-label={t('chatOnlyDocNewTitle')} placeholder={t('chatOnlyDocNewTitle')} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} autoFocus data-testid="paired-docs-new-title" />

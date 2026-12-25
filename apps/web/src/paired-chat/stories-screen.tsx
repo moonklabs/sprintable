@@ -4,11 +4,14 @@
 // organization — the person's own from `GET /api/projects`), a status to filter by, a search, the list (`GET /api/stories?project_id=…`), and the reading view the chat already uses for a story card (`EntityPreviewModal`).
 // What it writes: ONE thing, the status of a story (`PATCH /api/stories/{id}/status` — the endpoint that runs the state machine; the general PATCH leaves `status` out). No new story, no edit, no delete, no comment here.
 // Every request is a row of the allow table (contracts/wp-gateway-allow-v1.json); a refusal says so in one line and offers to ask again. The cell draws only inside itself: no tab bar, no address, no frame of its own.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { EmptyState } from '@/components/ds/empty-state';
+import { IconButton } from '@/components/ds/icon-button';
+import { useOpenRequest, type OpenRequest } from './open-request';
+import { PairedSearchButton } from './search-context';
 import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
 import { ListRow } from '@/components/ds/list-row';
@@ -20,6 +23,9 @@ import { STORY_STATUS_STYLE } from '@/components/work-list/story-status-style';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/lib/db/client';
 import { parseCursorMeta } from '@/lib/pagination';
+
+// the board is its own chunk (the drag library is only needed there)
+const StoriesBoard = lazy(() => import('./stories-board'));
 
 interface ProjectEntry { id: string; name: string }
 interface StoryEntry { id: string; title: string; status?: string; story_number?: number | null }
@@ -37,6 +43,8 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const t = useTranslations('chats');
   const tNav = useTranslations('nav');
   const tCommon = useTranslations('common');
+  const tBoard = useTranslations('board');
+  const [view, setView] = useState<'list' | 'board'>('list'); // (the main window's pair of icons, list ↔ board; its own default follows the width — here the list stays the first sight)
   const [projects, setProjects] = useState<Load<ProjectEntry[]>>(projectId ? { state: 'ready', value: [{ id: projectId, name: projectName ?? '' }] } : { state: 'loading' });
   const [chosen, setChosen] = useState<string | null>(projectId);
   const [asked, setAsked] = useState('');
@@ -52,6 +60,14 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const seq = useRef(0);
   const [refresh, setRefresh] = useState(0); // (a change that was written makes the list ask again — through the effect below, which always reads what is chosen NOW, never what was shown when the write began)
   const shown = useRef('');
+  const wanted = useRef<Shown | null>(null); // (a result of the window's search, of ANOTHER project than the one shown: opened once the list has moved to that project)
+  const chosenNow = useRef<string | null>(projectId);
+  useLayoutEffect(() => { chosenNow.current = chosen; });
+  // a story picked in the window's search opens in the reading pane (its project first, when it is not the one shown)
+  const onOpenRequest = useCallback((r: OpenRequest) => {
+    if (r.projectId !== chosenNow.current) { wanted.current = { id: r.id, title: r.title }; setChosen(r.projectId); setAsked(''); setTyped(''); setStatus(''); return; }
+    setSaid(null); setOpen({ id: r.id, title: r.title });
+  }, []);
   const statusWord = (v: string | undefined): string | null => {
     switch (v) {
       case 'backlog': return t('chatOnlyStoryStatusBacklog');
@@ -101,25 +117,28 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   useEffect(() => {
     if (!chosen) return;
     const key = `${chosen}\u0000${asked}\u0000${status}`;
-    if (key !== shown.current) { shown.current = key; setOpen(null); setSaid(null); } // (another project · filter · search closes the reading pane; a refresh after a change does not)
-    void ask(chosen, asked, status, null);
-  }, [chosen, asked, status, refresh, ask]);
+    if (key !== shown.current) { shown.current = key; setOpen(wanted.current); wanted.current = null; setSaid(null); } // (another project · filter · search closes the reading pane; a refresh after a change does not)
+    if (view === 'list') void ask(chosen, asked, status, null); // (the board asks for its own columns)
+  }, [chosen, asked, status, refresh, ask, view]);
+
+  useOpenRequest('story', onOpenRequest); // (after the effect above, which would otherwise close what this opens when the screen is first shown)
 
   const onSearch = (e: FormEvent) => { e.preventDefault(); setAsked(typed.trim()); };
 
   // the one write: a status. The state machine of the server judges it; a jump it does not like is told in one line (it is kept, as on the board)
-  const move = async (story: Shown, to: string) => {
-    if (!KNOWN.has(to) || moving) return;
+  const move = async (story: Shown, to: string): Promise<boolean> => {
+    if (!KNOWN.has(to) || moving) return false;
     setMoving(true); setSaid(null);
     try {
       const res = await fetchWithAuth(`/api/stories/${story.id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: to }) });
-      if (res.status === 403) { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusForbidden') }); return; }
-      if (!res.ok) { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusFailed') }); return; }
+      if (res.status === 403) { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusForbidden') }); return false; }
+      if (!res.ok) { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusFailed') }); return false; }
       const json = (await res.json().catch(() => null)) as { data?: { violation?: unknown } } | null;
       setSaid(json?.data?.violation ? { tone: 'note', text: t('chatOnlyStoryStatusJump') } : { tone: 'info', text: t('chatOnlyStoryStatusSaved') });
       setReadKey((k) => k + 1);
       setRefresh((n) => n + 1);
-    } catch { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusFailed') }); } finally { setMoving(false); }
+      return true;
+    } catch { setSaid({ tone: 'failed', text: t('chatOnlyStoryStatusFailed') }); return false; } finally { setMoving(false); }
   };
 
   if (projects.state === 'failed') {
@@ -130,12 +149,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
     return <div className="flex min-h-0 flex-1 items-center justify-center p-4" data-testid="paired-stories-no-projects"><EmptyState title={t('chatOnlyDocsNoProjects')} /></div>;
   }
 
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1" data-testid="paired-stories">
-      {/* on a phone the reading view takes the screen and «목록으로» is the way back; from lg up the list stays beside it */}
-      <section aria-label={t('chatOnlyStoriesList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
-        {/* the project: the web's project switcher, its seen parts (components/nav/project-switcher-parts.tsx — the list column's switcher draws the same ones); the lines are the person's own (GET /api/projects), a press chooses
-            the project WHOSE stories this cell shows (the project the window is connected to does not change). No organization name, settings gear, «새 프로젝트», other organization or «새 조직» is given, so none is drawn. */}
+  const switcher = (
         <DropdownMenu>
           <SwitcherTrigger projectName={projects.value.find((p) => p.id === chosen)?.name ?? ''} aria-label={t('chatOnlyDocsProject')} data-testid="paired-stories-project" />
           <SwitcherMenuFrame>
@@ -147,6 +161,58 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
             />
           </SwitcherMenuFrame>
         </DropdownMenu>
+  );
+  const toggle = (
+    <div role="group" aria-label={tBoard('boardViewLabel')} className="flex shrink-0 items-center" data-testid="paired-stories-view">
+      <IconButton icon="grid_view" label={tBoard('boardViewLabel')} aria-pressed={view === 'board'} onClick={() => setView('board')} className={view === 'board' ? 'bg-ds-surface-soft text-ds-ink' : undefined} data-testid="paired-stories-view-board" />
+      <IconButton icon="view_list" label={tBoard('listViewLabel')} aria-pressed={view === 'list'} onClick={() => setView('list')} className={view === 'list' ? 'bg-ds-surface-soft text-ds-ink' : undefined} data-testid="paired-stories-view-list" />
+    </div>
+  );
+  const reading = (always: boolean) => (
+      <section aria-label={t('chatOnlyStoriesReading')} className={`${open ? 'flex' : always ? 'hidden' : 'hidden lg:flex'} min-h-0 min-w-0 flex-1 flex-col`} data-testid="paired-stories-reading">
+        {open ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2 p-2">
+              <span className={always ? '' : 'lg:hidden'}><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-stories-back">{t('chatOnlyDocsBack')}</Button></span>
+              <NativeSelect aria-label={t('chatOnlyStoryStatusChange')} value="" disabled={moving} onChange={(e) => { void move(open, e.target.value); }} data-testid="paired-stories-move">
+                <option value="">{t('chatOnlyStoryStatusChange')}</option>
+                {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}
+              </NativeSelect>
+            </div>
+            {said ? <div className="px-2" data-testid="paired-stories-said"><Banner tone={said.tone}>{said.text}</Banner></div> : null}
+            <EntityPreviewModal key={`${open.id}:${readKey}`} entityType="story" entityId={open.id} title={open.title} status={null} href={null} onClose={() => setOpen(null)} embedded closeOnWideOnly />
+          </>
+        ) : <EmptyState title={t('chatOnlyStoriesPick')} className="hidden lg:flex" />}
+      </section>
+  );
+
+  const board = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="paired-stories">
+      <div className={`${open ? 'hidden' : 'flex'} flex-col gap-2 p-3`}>
+        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">{switcher}</div>{toggle}<PairedSearchButton /></div>
+        <form role="search" onSubmit={onSearch} className="flex gap-2">
+          <Input type="search" aria-label={t('chatOnlyStoriesSearch')} placeholder={t('chatOnlyStoriesSearch')} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="paired-stories-search" />
+          <Button type="submit" variant="secondary">{t('chatOnlyDocsSearchGo')}</Button>
+        </form>
+      </div>
+      {open || !said ? null : <div className="px-3 pb-2" data-testid="paired-stories-said"><Banner tone={said.tone}>{said.text}</Banner></div>}
+      {open ? null : (
+        <Suspense fallback={null}>
+          <StoriesBoard projectId={chosen} query={asked} statuses={STORY_STATUS_ORDER} statusWord={statusWord} refreshKey={refresh} onOpen={(st) => { setSaid(null); setOpen(st); }} onMove={(st, to) => move(st, to)} />
+        </Suspense>
+      )}
+      {reading(true)}
+    </div>
+  );
+
+  if (view === 'board') return board;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1" data-testid="paired-stories">
+      {/* on a phone the reading view takes the screen and «목록으로» is the way back; from lg up the list stays beside it */}
+      <section aria-label={t('chatOnlyStoriesList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
+        {/* the project: the web's project switcher, its seen parts (components/nav/project-switcher-parts.tsx — the list column's switcher draws the same ones); the lines are the person's own (GET /api/projects), a press chooses
+            the project WHOSE stories this cell shows (the project the window is connected to does not change). No organization name, settings gear, «새 프로젝트», other organization or «새 조직» is given, so none is drawn. */}
+        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">{switcher}</div>{toggle}<PairedSearchButton /></div>
         <NativeSelect aria-label={t('chatOnlyStoriesStatusFilter')} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="paired-stories-filter">
           <option value="">{t('chatOnlyStoriesStatusAll')}</option>
           {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}
@@ -185,21 +251,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
           )}
         </div>
       </section>
-      <section aria-label={t('chatOnlyStoriesReading')} className={`${open ? 'flex' : 'hidden lg:flex'} min-h-0 min-w-0 flex-1 flex-col`} data-testid="paired-stories-reading">
-        {open ? (
-          <>
-            <div className="flex flex-wrap items-center gap-2 p-2">
-              <span className="lg:hidden"><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-stories-back">{t('chatOnlyDocsBack')}</Button></span>
-              <NativeSelect aria-label={t('chatOnlyStoryStatusChange')} value="" disabled={moving} onChange={(e) => { void move(open, e.target.value); }} data-testid="paired-stories-move">
-                <option value="">{t('chatOnlyStoryStatusChange')}</option>
-                {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}
-              </NativeSelect>
-            </div>
-            {said ? <div className="px-2" data-testid="paired-stories-said"><Banner tone={said.tone}>{said.text}</Banner></div> : null}
-            <EntityPreviewModal key={`${open.id}:${readKey}`} entityType="story" entityId={open.id} title={open.title} status={null} href={null} onClose={() => setOpen(null)} embedded closeOnWideOnly />
-          </>
-        ) : <EmptyState title={t('chatOnlyStoriesPick')} className="hidden lg:flex" />}
-      </section>
+      {reading(false)}
     </div>
   );
 }

@@ -318,13 +318,15 @@ async def test_09_nothing_but_the_steps_names_the_approval_code_and_no_route_ans
     app_dir = Path(__file__).resolve().parents[1] / "app"
     importers = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if "gateway_approval" in p.read_text() and p.name != "gateway_approval.py")
     # (the session door's handler — no web route — is the one caller that is not a step: it takes the phone's list and its approvals off the door)
-    assert importers == ["models/__init__.py", "services/gateway_binding.py", "services/gateway_door_handler.py", "services/gateway_invitation.py"], importers
+    # (story 5236: the secret-operation service takes the phone's signature check — `_verified` — for its own op `authorize_secret_op`; reached from the door handler only, pinned in test_5236 test_13)
+    assert importers == ["models/__init__.py", "services/gateway_binding.py", "services/gateway_door_handler.py", "services/gateway_invitation.py", "services/gateway_secret_op.py"], importers
     from app.main import app
     paths = [getattr(r, "path", "").lower() for r in app.routes]
     assert not [p for p in paths if "gateway" in p or "approver-pin" in p or "approver_pin" in p or "binding-notice" in p or "binding_notice" in p or "door" in p]
     tables = ("gateway_approver_pins", "gateway_binding_approvals", "gateway_binding_notices")
     named = sorted(str(p.relative_to(app_dir)) for p in app_dir.rglob("*.py") if any(t in p.read_text() for t in tables))
-    assert named == ["models/gateway_approval.py", "services/gateway_approval.py", "services/org_transfer/registry.py", "services/project_purge.py"], named
+    # (story 5236: the spend of a secret-operation approval asks `gateway_approver_pins` — READ ONLY — whether the phone that said yes is still on the host's list, in the one statement that spends it)
+    assert named == ["models/gateway_approval.py", "services/gateway_approval.py", "services/gateway_secret_op.py", "services/org_transfer/registry.py", "services/project_purge.py"], named
 
 
 async def test_10_the_statement_that_confirms_asks_for_the_approval_itself_whatever_the_callers_read_said():

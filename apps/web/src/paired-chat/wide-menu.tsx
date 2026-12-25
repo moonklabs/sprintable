@@ -1,6 +1,7 @@
 'use client';
 
 import { NavRail } from '@/components/nav/nav-rail';
+import { useChatUnreadTotal } from '@/hooks/use-chat-unread-total';
 import { NavRow } from '@/components/nav/sidebar-nav-parts';
 import { LIST_COLUMN_CONTENT, LIST_COLUMN_FRAME, LIST_COLUMN_GROUP, LIST_COLUMN_MENU } from '@/components/nav/list-column';
 import { cn } from '@/lib/utils';
@@ -30,8 +31,9 @@ export function placesOf(screens: readonly Pick<PairedScreen, 'nav'>[]): Depth1I
   return DEPTH1_IDS.filter((id) => screens.some((s) => placeOf(s) === id));
 }
 
-export function PairedWideMenu({ screens, active, onPick, labelOf }: { screens: readonly PairedScreen[]; /** the chosen screen's id */ active: string; onPick: (id: string) => void; labelOf: (screen: PairedScreen) => string }) {
+export function PairedWideMenu({ screens, active, onPick, labelOf, onSearch, meId }: { /** who the window is (the unread number leaves out my own messages) */ meId: string; /** opens the window's search (the icon bar's search icon, as on the web) — none: no icon */ onSearch?: () => void; screens: readonly PairedScreen[]; /** the chosen screen's id */ active: string; onPick: (id: string) => void; labelOf: (screen: PairedScreen) => string }) {
   const current = screens.find((s) => s.id === active);
+  const chatUnreadTotal = useChatUnreadTotal(meId); // story 5228: the chats' unread total on the chat place's icon, as on the web's icon bar
   const places = placesOf(screens);
   // (a screen that has no row in a list — or names no item of the catalog — is never drawn as a row, and does not light a place: the window then lights the first place it has)
   const place = (current ? placeOf(current) : undefined) ?? places[0];
@@ -42,7 +44,9 @@ export function PairedWideMenu({ screens, active, onPick, labelOf }: { screens: 
       <NavRail
         places={places}
         active={place}
-        withSearch={false}
+        chatUnreadTotal={chatUnreadTotal}
+        withSearch={onSearch !== undefined}
+        onOpenPalette={onSearch}
         onPlace={(id) => { const first = screens.find((s) => placeOf(s) === id); if (first) onPick(first.id); }}
       />
       {/* the list column: same frame as the shell's (app-sidebar.tsx) — the icon bar holds the left edge, the column stands to the right of it */}

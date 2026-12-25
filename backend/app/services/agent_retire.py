@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# the decision for every table that points at an agent (develop after 6096: 33 tables · + wp_exchange_ids and wp_sessions of story 5153 = 35) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# the decision for every table that points at an agent (develop after 6096: 33 tables · + wp_exchange_ids and wp_sessions of story 5153 = 35 · + gateway_secret_op_requests of story 5236 = 36) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 #   strip : the agent's live surface — keys · access · profiles · devices · watches · state — deleted with the retirement
 #   keep  : a record of what happened / was asked, or the copy that resolves an old id — stays
 #   other : not an agent's own surface (`members` itself; a PERSON's keys)
@@ -64,7 +64,10 @@ _KEEP = (
     # PO 11-28 Q4's exception: the device's session rows carry `permission_widened_from / to / at` — WHEN a permission was widened is a record, not live state
     "desktop_sessions "
     # reads and a bridge mapping that name a member but belong to what a person did
-    "memo_reads messaging_bridge_users"
+    "memo_reads messaging_bridge_users "
+    # story 5236: what a connected computer asked for (make · end an agent's key), the exact arguments, the owner phone's yes and its one spend — an AUDIT record of a secret operation, no secret in it (it holds no key). A retired agent is a name shell, so
+    # the row keeps its name; an open request of a switched-off agent cannot be spent anyway (`agent_in_scope` answers «no such agent» for an inactive agent) and it ends in 60 s by itself
+    "gateway_secret_op_requests"
 )
 _OTHER = "members human_api_keys"
 
