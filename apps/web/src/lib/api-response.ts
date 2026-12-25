@@ -43,6 +43,16 @@ export function apiSuccess<T>(data: T, meta?: ApiMeta, status = 200): NextRespon
 }
 
 /**
+ * story 5236 — 한 번만 보여 주는 비밀 값(방금 만든 API 키의 평문)이 든 성공 응답. apiSuccess와 같은 봉투 · 같은 바이트에 `Cache-Control: no-store`만 더한다 —
+ * 백엔드는 이미 no-store로 답하지만 이 프록시가 새 응답을 만들어 그 머리글을 떨어뜨렸다(웹뷰 · 중간 캐시가 평문 키를 디스크에 앉힐 틈).
+ */
+export function apiSuccessNoStore<T>(data: T, meta?: ApiMeta, status = 200): NextResponse<ApiSuccessResponse<T>> {
+  const res = apiSuccess(data, meta, status);
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
+}
+
+/**
  * [SID:4299 AC2 꼬리] apiSuccess와 같은 봉투를 상류 본문 **글자 그대로** 끼워 조립한다 — 이미 JSON 글자로 온 목록을
  * 파싱 · 재직렬화하지 않는다(stories unattached 100행 실측: 파싱 40 + 재직렬화 17~23ms · 동시 8 p90 268).
  * 겉이 JSON 배열 · 객체(`[…]` · `{…}`)가 아니면 옛 길(JSON.parse → apiSuccess)로 — 깨진 본문은 전과 같이 던진다.

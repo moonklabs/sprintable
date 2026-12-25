@@ -1,5 +1,5 @@
 import { handleApiError } from '@/lib/api-error';
-import { apiSuccess, apiError, ApiErrors } from '@/lib/api-response';
+import { apiSuccessNoStore, apiError, ApiErrors } from '@/lib/api-response';
 import { getServerSession } from '@/lib/db/server';
 import { verifyCsrfOrigin } from '@/lib/auth/csrf';
 import { NextResponse } from 'next/server';
@@ -28,6 +28,6 @@ export async function POST(request: Request) {
     const json = await res.json() as { data?: { totp_secret: string; provisioning_uri: string }; error?: { code: string; message: string } };
     if (!res.ok || !json.data) return apiError(json.error?.code ?? 'MFA_ERROR', json.error?.message ?? 'TOTP setup failed', res.status);
 
-    return apiSuccess({ secret: json.data.totp_secret, uri: json.data.provisioning_uri });
+    return apiSuccessNoStore({ secret: json.data.totp_secret, uri: json.data.provisioning_uri });   // story 5236: a secret shown once — never cached
   } catch (err: unknown) { return handleApiError(err); }
 }

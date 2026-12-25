@@ -1,5 +1,5 @@
 import { handleApiError } from '@/lib/api-error';
-import { apiSuccess, ApiErrors } from '@/lib/api-response';
+import { apiSuccess, apiSuccessNoStore, ApiErrors } from '@/lib/api-response';
 import { getOrgProjectAuthContext } from '@/lib/auth-helpers';
 import { proxyToFastapi } from '@/lib/fastapi-proxy';
 
@@ -28,6 +28,6 @@ export async function POST(request: Request, { params }: RouteParams) {
       timeLimitOnly: true,
     });
     if (!_r.ok) return _r;
-    return apiSuccess(await _r.json(), undefined, 201);
+    return apiSuccessNoStore(await _r.json(), undefined, 201);   // story 5236: the new key's plaintext is in this answer — never cached
   } catch (err: unknown) { return handleApiError(err); }
 }
