@@ -614,7 +614,7 @@ async def get_team_member(
         bound = bound_project_of(auth)
         if bound is not None:
             seat = (await session.execute(
-                select(TeamMember).where(TeamMember.id == id, TeamMember.org_id == org_id, TeamMember.type == "agent", TeamMember.is_active.is_(True), TeamMember.project_id == bound).limit(1)
+                select(TeamMember).where(TeamMember.id == id, TeamMember.org_id == org_id, TeamMember.type == "agent", TeamMember.project_id == bound).limit(1)
             )).scalars().first()
         else:
             seat = await repo.get(id) or await repo.get_projectless_agent(id)
