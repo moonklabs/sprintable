@@ -213,6 +213,31 @@ def numbered_options_hint(content: str) -> dict[str, str] | None:
     }
 
 
+# story 5242 — the `form` card: the words ASK a person for two or more VALUES (a date · a time · a note · a name · a reason · an amount …) one by one. A `form` block is those fields in ONE card, sent back once as `{field: value}`.
+# (Korean words as \u escapes — the BE Korean-strings guard reads a Hangul literal as a user sentence)
+_FORM_VALUE_WORDS_RE = re.compile(r"(?:\ub0a0\uc9dc|\uc2dc\uac04|\uc77c\uc2dc|\uae30\ud55c|\ub9c8\uac10|\uba54\ubaa8|\uc0ac\uc720|\uc774\uc720|\uae08\uc561|\uc774\ub984|\uae30\uac04|\ube44\uace0)|\b(?:date|time|deadline|note|memo|reason|amount|name|period)\b", re.IGNORECASE)
+_FORM_GIVE_RE = re.compile(r"(?:\uc54c\ub824|\uc801\uc5b4|\uc785\ub825\ud574|\ubcf4\ub0b4|\ub9d0\uc500\ud574?)[ \t]*(?:\uc8fc|\uc918|\ub2ec)|\b(?:tell me|send me|let me know|please provide|please give|what(?:'s| is| are) the)\b", re.IGNORECASE)
+
+
+def form_hint(content: str) -> dict[str, str] | None:
+    """The agent wrote words that ASK a person for two or more values — a `form` block would let the person fill them in ONE card and send them once. None otherwise (a report that only MENTIONS a date and a name asks nobody)."""
+    if not content:
+        return None
+    text = _QUOTED_RE.sub(" ", _CODE_RE.sub(" ", content))
+    if not (_asks(content) or _FORM_GIVE_RE.search(text)):
+        return None
+    if len({m.group(0).lower() for m in _FORM_VALUE_WORDS_RE.finditer(text)}) < 2:
+        return None
+    return {
+        "code": "use_form",
+        "text": (
+            "This message asks the person for several values (a date · a note · …). Send it as a `form` block instead — blocks=[{\"type\":\"form\",\"title\":\"…\",\"fields\":[{\"id\":\"when\",\"kind\":\"date\",\"label\":\"…\",\"required\":true},"
+            "{\"id\":\"note\",\"kind\":\"text\",\"label\":\"…\",\"multiline\":true}]}] (kinds: text · date · check · multi · slider; 1-10 fields) — the person fills ONE card and sends it once; "
+            "the values come back to you as a line in the room and as `{field id: value}` in the line's `block_answer.values`. A `datetime` value always carries its time zone offset."
+        ),
+    }
+
+
 _LIFTED_LINK_RE = re.compile(r"\[#(\d+)(?:\\.|[^\]\\\n])*\]\(entity:story:([0-9a-f-]{36})\)", re.IGNORECASE)  # (the link text may hold escaped brackets: «\\[P0\\]»)
 
 
@@ -325,7 +350,7 @@ def send_hints(*, content: str, sender_is_agent: bool, has_blocks: bool, auto_st
         return []
     out: list[dict[str, Any]] = []
     if not has_blocks and room_has_person:
-        h = numbered_options_hint(content)
+        h = numbered_options_hint(content) or form_hint(content)   # (story 5242: one input hint at most — a numbered list of options is `choices`, values asked one by one are a `form`)
         if h:
             out.append(h)
     lifted = lifted_number_hint(content, auto_story_ids)

@@ -156,10 +156,10 @@ interface ContextMenuState {
 // 원본 AST)으로만 "링크 하나뿐"을 정확히 잰다(렌더된 children으로는 이미 자식 컴포넌트
 // 타입이 뭉개져 있어 못 잰다).
 /** story 5062 (K2) — the LINE a press leaves in the room carries `block_answer` (message · block · value · label · options); null when the value is not that */
-function parseBlockAnswerLine(raw: unknown): { label: string } | null {
+function parseBlockAnswerLine(raw: unknown): { label: string; form: boolean } | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  return typeof r.label === 'string' && r.label.length > 0 && typeof r.message_id === 'string' ? { label: r.label } : null;
+  return typeof r.label === 'string' && r.label.length > 0 && typeof r.message_id === 'string' ? { label: r.label, form: r.block_type === 'form' } : null;
 }
 
 type HastTextLike = { type?: string; value?: string; children?: HastTextLike[] };
@@ -959,7 +959,7 @@ export function ChatBubble(given: ChatBubbleProps) {
             // story 5062 (K2): a person's press on a card, said in their name — one quiet line (the words the server wrote stay in `content`: an older web and the agent read those)
             <p data-testid="chat-block-answer-line" className="m-0 flex min-w-0 max-w-full items-center gap-1.5 text-ds-small text-ds-ink-2 [overflow-wrap:anywhere]">
               <Icon name="check_circle" className="shrink-0 text-ds-done" />
-              <span className="min-w-0">{t('blockChoicesBy', { name: displayName, label: blockAnswerLine.label })}</span>
+              <span className="min-w-0">{t(blockAnswerLine.form ? 'blockFormBy' : 'blockChoicesBy', { name: displayName, label: blockAnswerLine.label })}</span>
             </p>
           ) : chatBlocks && !eventTarget ? (
             <>

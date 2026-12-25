@@ -39,6 +39,8 @@ SESSION_SELF_RESUME = ("maybe", "no", "unknown")
 # `waiting_system` only (the daemon read it from tccd's service name; a window seen by owner only carries none)
 # story #4779 (0466 · AC3): why work waits for an agent whose computer cannot confirm / has lost the link to its Sprintable tools — a closed list, one word, no path
 SESSION_WORK_HOLD_WHYS = ("tools_unconfirmed", "tools_failed")
+# story 5245 (0528): what the agent is doing RIGHT NOW, as one closed word the app decided from the kind of tool / item (never its name, arguments or content): read · edit · run (a command) · search · web · think · write (its answer) · ask (waits for an answer) · tool (any other tool — MCP names included)
+SESSION_DOING_WORDS = ("read", "edit", "run", "search", "web", "think", "write", "ask", "tool")
 SESSION_SYSTEM_FOLDERS = ("documents", "desktop", "downloads", "network_volume", "icloud")
 # story #4641 (0449 · design 4641 · Kadir lens conditional pass): the permission mode a person widened at the terminal — the closed
 # list (the daemon sends only these; a mode it does not know is not sent). The order (plan < default < acceptEdits < auto <
@@ -115,6 +117,9 @@ class DesktopSession(Base):
         CheckConstraint(f"first_screen_ask IS NULL OR {_in('first_screen_ask', SESSION_FIRST_SCREEN_ASKS)}", name="ck_desktop_sessions_first_screen_ask"),
         # story #4779 (0466): the work hold's closed set in the DB too
         CheckConstraint(f"work_hold_why IS NULL OR {_in('work_hold_why', SESSION_WORK_HOLD_WHYS)}", name="ck_desktop_sessions_work_hold_why"),
+        # story 5245 (0528): the doing word and the rooms it may be shown in come together or not at all (and the word is from the closed list)
+        CheckConstraint(f"doing_word IS NULL OR {_in('doing_word', SESSION_DOING_WORDS)}", name="ck_desktop_sessions_doing_word"),
+        CheckConstraint("(doing_word IS NULL) = (doing_rooms IS NULL) AND (doing_rooms IS NULL OR (jsonb_typeof(doing_rooms) = 'array' AND jsonb_array_length(doing_rooms) BETWEEN 1 AND 8))", name="ck_desktop_sessions_doing_all_or_none"),
         # story 4781 (0467): the sweep reads only the few rows that carry a waiting lift — a partial index keeps that read off the whole table
         Index("ix_desktop_sessions_limit_cleared_at", "limit_cleared_at", postgresql_where=text("limit_cleared_at IS NOT NULL")),
     )
@@ -160,6 +165,12 @@ class DesktopSession(Base):
     first_screen_ask: Mapped[str | None] = mapped_column(Text, nullable=True)
     # story #4779 (0466): why work waits for this agent (`tools_unconfirmed` · `tools_failed`) — set by the report that carries `work_hold`
     work_hold_why: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # story 5245 (0528): the closed word of what the agent does now + the rooms (UUID strings, each one this agent takes part in — the server checked) that may SEE it: the rooms whose message started the turn.
+    # Overwritten by each report, never kept as a history; a report without it clears both.
+    doing_word: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doing_rooms: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)  # (none_as_null: Python None is SQL NULL, not the JSON value `null` — the CHECK above reads IS NULL)
+    # story 5245 (0528): the SERVER's clock at the report that set `state` (the device's own `at` can be minutes off) — a «working» row set after it is a message not yet picked up; NULL = not known (an older row)
+    state_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # story 4781 (AC2): when the report that took the limit away came — the «working again» notice waits for the hold; NULL = none waiting
     limit_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

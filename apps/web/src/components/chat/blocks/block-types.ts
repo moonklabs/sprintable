@@ -21,10 +21,19 @@ export interface ChoiceOption { value: string; label: string; hint?: string; rec
 export interface ChoicesBlock { type: 'choices'; index: number; question: string; context?: string; options: ChoiceOption[] }
 export interface ActionItem { value: string; label: string; style?: 'primary' | 'danger'; confirm?: string }
 export interface ActionsBlock { type: 'actions'; index: number; actions: ActionItem[] }
-export type AnswerBlock = ChoicesBlock | ActionsBlock;
+/** story 5242 — a `form` block: input fields in ONE card, sent once as `values` ({field id: value}); server `chat_blocks.py` `_normalize_form` (1..10 fields · text · date · check · multi · slider) */
+interface FormFieldBase { id: string; label: string; hint?: string; required?: boolean }
+export interface FormTextField extends FormFieldBase { kind: 'text'; maxLength: number; multiline?: boolean }
+export interface FormDateField extends FormFieldBase { kind: 'date'; mode: 'date' | 'datetime'; min?: string; max?: string }
+export interface FormCheckField extends FormFieldBase { kind: 'check' }
+export interface FormMultiField extends FormFieldBase { kind: 'multi'; options: Array<{ value: string; label: string }>; min?: number; max?: number }
+export interface FormSliderField extends FormFieldBase { kind: 'slider'; min: number; max: number; step: number; default?: number }
+export type FormField = FormTextField | FormDateField | FormCheckField | FormMultiField | FormSliderField;
+export interface FormBlock { type: 'form'; index: number; title?: string; submitLabel?: string; fields: FormField[] }
+export type AnswerBlock = ChoicesBlock | ActionsBlock | FormBlock;
 
-export type ChatBlock = HeaderBlock | TextBlock | FieldsBlock | DividerBlock | ContextBlock | RefBlock | ProgressBlock | TableBlock | StatusBlock | StatBlock | StepsBlock | ChecklistBlock | CodeBlock | DetailsBlock | NextBlock | ChartBlock | ChoicesBlock | ActionsBlock;
-export const BLOCK_TYPES = ['header', 'text', 'fields', 'divider', 'context', 'ref', 'progress', 'table', 'status', 'stat', 'steps', 'checklist', 'code', 'details', 'next', 'chart', 'choices', 'actions'] as const;
+export type ChatBlock = HeaderBlock | TextBlock | FieldsBlock | DividerBlock | ContextBlock | RefBlock | ProgressBlock | TableBlock | StatusBlock | StatBlock | StepsBlock | ChecklistBlock | CodeBlock | DetailsBlock | NextBlock | ChartBlock | ChoicesBlock | ActionsBlock | FormBlock;
+export const BLOCK_TYPES = ['header', 'text', 'fields', 'divider', 'context', 'ref', 'progress', 'table', 'status', 'stat', 'steps', 'checklist', 'code', 'details', 'next', 'chart', 'choices', 'actions', 'form'] as const;
 
 // ── story 5066 (K5) — the v2 blocks (the card catalogue's materials). `BLOCK_TYPES` above is the server's list (services/chat_blocks.py keeps the same one — a test holds the two equal): v1 + the eight v2 types the server checks.
 // `image` · `links` (an address in a block) and the K2 pictures of the mock (actions · choices · input) are drawn by the mock only; story 5062 (K2) made the real `choices` · `actions` (below) — pressable, answered by the server.
@@ -60,5 +69,5 @@ export type ChatBlockV2 = Exclude<ChatBlock, { type: 'actions' | 'choices' }> | 
 
 /** the REAL pressable blocks (they carry the place `index` in the stored list) — not the mock's pictures of them */
 export function isAnswerBlock(b: ChatBlockV2): b is AnswerBlock {
-  return (b.type === 'choices' || b.type === 'actions') && typeof (b as { index?: unknown }).index === 'number';
+  return (b.type === 'choices' || b.type === 'actions' || b.type === 'form') && typeof (b as { index?: unknown }).index === 'number';
 }

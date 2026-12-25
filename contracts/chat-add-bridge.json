@@ -1,0 +1,45 @@
+{
+  "_about": "The ONE contract of the chat-add WEB <-> SHELL bridge (story 5227 · goal 6: add the chat key to a computer this phone is already paired with, contracts/pairing-v3-contract.md 14.6.1). The mobile repository owns this file; the web repository holds a copy byte for byte (a drifted copy is RED on both sides). The shell can read the server but never write to it, so the PAGE carries the ask and the answer through the server, as the direct road does (contracts/direct-bridge.json): the shell makes the new chat key, asks for ONE fingerprint, seals the ask and opens the computer's sealed answer; the page POSTs the ask, looks for the answer for at most 120 seconds, hands the answer back and deletes what it did not read. The page never reads, changes or keeps an envelope, and never holds a key or a token.",
+  "version": 1,
+  "calls": {
+    "chat_add.status": {
+      "args": { "setup_id": "uuid" },
+      "reply": { "ok": "boolean", "state": "can_add | has_chat | no_pin | not_supported (only when ok)" },
+      "note": "Where this phone stands for ONE computer, from what the shell itself holds (never a read of the server): `has_chat` = a chat key is kept (waiting or working); `can_add` = an approval pairing with the computer's pin that opens sealed cards exists and no chat key is kept; `no_pin` = an older pairing without the pin; `not_supported` = this build has no chat. Asking makes no key and shows nothing."
+    },
+    "chat_add.ask": {
+      "args": { "setup_id": "uuid" },
+      "reply": { "ok": "boolean", "command_id": "the press key of this ask (only when ok)", "envelope": "the sealed ask — the page POSTs it to the server (only when ok)", "phone_key_id": "this phone's key id as the server lists it (only when ok)", "why": "ask_why word (only when ok is false)" },
+      "note": "Make a NEW chat key, seal the ask for the pinned computer and sign it with the DEVICE key — the OS fingerprint window is the one question the person is asked. One try at a time on the shell: a second ask while one waits is `busy`. The new private key never leaves the shell; the press key is the page's idempotency key."
+    },
+    "chat_add.answer": {
+      "args": { "setup_id": "uuid", "command_id": "the press key of the ask", "envelope": "the computer's sealed answer exactly as the server gave it" },
+      "reply": { "ok": "boolean", "chat_state": "chat_state word (only when ok)", "why": "answer_why word (only when ok is false)" },
+      "note": "The answer opened HERE against THAT ask only: the pinned computer's signature, this ask's nonce and the hash of this ask. Only `chat_state: ok` keeps the new key (it waits in the shell until a connection proves it); every other word keeps nothing and drops the new key. An answer that comes when nothing is waited for, a second one, or another ask's is `answer_not_waited` / `answer_not_for_this_request` and changes nothing."
+    },
+    "chat_add.end": {
+      "args": { "setup_id": "uuid", "command_id": "the press key of the ask" },
+      "reply": { "ok": true },
+      "note": "The person left the screen or gave up: the shell stops waiting and drops the new key. Never a failure; nothing waited for is a quiet ok."
+    }
+  },
+  "ask_why": ["not_phone_app", "not_supported", "host_not_pinned", "host_not_sealing", "vault_unavailable", "not_registered", "busy", "cancelled", "biometric_required", "no_screen_lock", "key_invalidated", "sign_failed", "bad_request"],
+  "answer_why": ["answer_not_waited", "answer_not_for_this_request", "answer_unreadable", "answer_bad_shape", "answer_stale", "store_failed"],
+  "chat_state": {
+    "ok": "the key is kept; the computer took it",
+    "presence_declined": "the person said no on the computer",
+    "presence_unavailable": "the computer could not ask the person",
+    "lid_closed": "the computer's lid is closed",
+    "no_touch_id": "the computer has no Touch ID to ask with",
+    "pins_full": "the computer holds as many phones as it takes",
+    "no_invitation": "the computer has no invitation for this phone",
+    "other": "any other word, spelled as one",
+    "out_of_time": "the computer's window ran out"
+  },
+  "limits": { "wait_ms": 120000, "poll_ms": 2000 },
+  "server": {
+    "post": "POST /api/desktop/computers/{setup_id}/chat-add  { idempotency_key: <command_id>, phone_key_id, envelope }  -> 201 { command_id, expires_at }",
+    "get": "GET /api/desktop/computers/{setup_id}/chat-add/{server_command_id}  -> { state, code, envelope | null } (the envelope once; reading deletes it; 404 for every other reason)",
+    "delete": "DELETE /api/desktop/computers/{setup_id}/chat-add/{server_command_id}  -> { deleted }"
+  }
+}
