@@ -1392,9 +1392,9 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   beforeEach(() => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; });
   afterEach(() => { window.matchMedia = mediaBefore; });
 
-  it('⭐ the icon bar has ONLY the places this window opens (chat · agents), no search, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
+  it('⭐ the icon bar has ONLY the places this window opens (chat · agents) and the search icon, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
     await open('/chats');
-    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']); // (the agents screen of story 5228 AC2 lives in the agents place: its own icon)
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents', 'search']); // (the agents screen of story 5228 AC2 lives in the agents place: its own icon; the search icon is the web's own, last in the bar)
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual(['page', null, null]);
     expect(rail()!.querySelector('[data-rail-item="depth1-chat"]')!.getAttribute('aria-current')).toBe('page');
@@ -1418,7 +1418,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     expect(noRow, 'the catalog has an item without a list row').toBeDefined();
     const hidden: PairedScreen = { id: 'hiddenrow', nav: noRow!.id, render: () => <p /> };
     await mountScreens([...PAIRED_SCREENS.filter((s) => s.id !== 'agents'), agentsRow, hidden]);
-    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents', 'search']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']); // the chat place's rows
     await act(async () => { (rail()!.querySelector('[data-rail-item="depth1-agents"]') as HTMLElement).click(); }); await settle();
     expect(document.querySelector('[data-testid="agents-screen"]')).not.toBeNull();
@@ -1437,7 +1437,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   it('⭐ a screen that names NO item of the catalog (or has no row in a list) draws no row and no cell, does not light a place and does not crash — even when it is the first, chosen screen', async () => {
     const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p data-testid="orphan-screen">x</p> };
     await mountScreens([orphan, ...PAIRED_SCREENS]);
-    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents', 'search']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().some((r) => r.getAttribute('data-nav-id') === 'orphan')).toBe(false);
   });
@@ -1700,3 +1700,49 @@ describe('[SID:5228] AC7 shown again → read again', () => {
   }, 15_000);
 });
 
+
+describe('[SID:5228] AC1 the chats\' unread total — one number on the chats icon, asked of the one row of the table', () => {
+  const mediaBefore = window.matchMedia;
+  const media = (phone: boolean) => { window.matchMedia = ((q: string) => ({ matches: /max-width/.test(q) ? phone : /min-width/.test(q) ? !phone : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; };
+  afterEach(() => { window.matchMedia = mediaBefore; });
+  const unreadAsks = () => asked.filter((a) => a.url.startsWith('/api/conversations/unread-count'));
+  const railBadge = () => (document.querySelector('[data-rail-item="depth1-chat"] [data-testid="rail-badge"]')?.textContent ?? null)?.replace('안 읽은 글 ', '') ?? null; // (the badge says «안 읽은 글 N» to a reader: the number is what is left)
+  const barBadge = () => document.querySelector('[data-testid="paired-screen-bar"] [data-testid="paired-chat-unread"]')?.textContent ?? null;
+
+  it('⭐ wide: the chats icon of the icon bar carries the number the server answers; the request is a row of the table (and no other unread-ish line is asked)', async () => {
+    media(false); extra['/api/conversations/unread-count'] = () => json({ count: 7 });
+    await open('/chats');
+    expect(unreadAsks().map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/conversations/unread-count']);
+    expect(carried('GET', '/api/conversations/unread-count')).toBe(true); // the table is the judge: the row is there and active
+    expect(railBadge()).toBe('7');
+    expect(document.querySelector('[data-rail-item="depth1-agents"] [data-testid="rail-badge"]')).toBeNull(); // one number, on the chats icon only
+    expect(notCarried()).toEqual([]);
+  }, 15_000);
+
+  it('⭐ phone: the chats cell of the bar carries the number (and its words for a reader), no other cell does; the bar keeps its four cells', async () => {
+    media(true); extra['/api/conversations/unread-count'] = () => json({ count: 12 });
+    await open('/chats');
+    expect(barBadge()).toBe('12');
+    const cells = [...document.querySelectorAll('[data-testid="paired-screen-bar"] [role="tab"]')] as HTMLElement[];
+    expect(cells.map((c) => c.textContent?.replace(/\d+|안 읽은 메시지 \d+건/g, '').trim())).toEqual(['대화', '문서', '일감', '에이전트']);
+    expect(cells[0]!.textContent).toContain('안 읽은 메시지 12건');
+    expect(document.querySelectorAll('[data-testid="paired-chat-unread"]')).toHaveLength(1);
+    expect(notCarried()).toEqual([]);
+  }, 15_000);
+
+  it('⭐ nothing unread (0) or a refused / failed read draws no badge — never a «0», never a guess', async () => {
+    media(false); extra['/api/conversations/unread-count'] = () => json({ count: 0 });
+    await open('/chats');
+    expect(railBadge()).toBeNull();
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    extra['/api/conversations/unread-count'] = () => json({ error: { code: 'refused' } }, 403);
+    await open('/chats');
+    expect(railBadge()).toBeNull();
+  }, 15_000);
+
+  it('the number is the server\'s: a very large one is capped by the web\'s own badge (99+)', async () => {
+    media(false); extra['/api/conversations/unread-count'] = () => json({ count: 450 });
+    await open('/chats');
+    expect(railBadge()).toBe('99+');
+  }, 15_000);
+});

@@ -976,6 +976,21 @@
 },
 {
 "method": "POST",
+"path": "/api/v2/desktop/computers/{}/chat-add",
+"kind": "unknown"
+},
+{
+"method": "DELETE",
+"path": "/api/v2/desktop/computers/{}/chat-add/{}",
+"kind": "unknown"
+},
+{
+"method": "GET",
+"path": "/api/v2/desktop/computers/{}/chat-add/{}",
+"kind": "unknown"
+},
+{
+"method": "POST",
 "path": "/api/v2/desktop/computers/{}/direct",
 "kind": "unknown"
 },
@@ -1097,6 +1112,11 @@
 {
 "method": "PUT",
 "path": "/api/v2/desktop/relay/changes/{}",
+"kind": "unknown"
+},
+{
+"method": "PUT",
+"path": "/api/v2/desktop/relay/chat-add/{}",
 "kind": "unknown"
 },
 {

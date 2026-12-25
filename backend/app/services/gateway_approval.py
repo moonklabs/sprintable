@@ -38,6 +38,8 @@ APPROVAL_FIELDS: dict[str, list[str]] = {
     "approve_binding": ["host_id", "binding_id", "pin_type", "pin_id", "account_id", "role", "scope_hash", "app_key_hash", "host_instance_nonce", "generation"],
     "acknowledge_notice": _NOTICE_FIELDS,
     "revoke_notice": _NOTICE_FIELDS,
+    # [SID:5236] the phone's «yes» to ONE secret operation a connected computer asked for (`gateway_secret_op`): the request, the binding at its generation, the operation, the agent and the hash of ALL the arguments
+    "authorize_secret_op": ["host_id", "binding_id", "generation", "request_handle", "op", "agent_id", "args_hash"],
 }
 _SPKI_HEADER = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")
 

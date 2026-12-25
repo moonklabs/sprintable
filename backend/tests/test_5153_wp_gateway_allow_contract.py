@@ -30,6 +30,7 @@ CELLS_WRITE = ("response_kind", "idempotency")
 APPROVED_ALLOWED_GROUPS = ['conversations', 'stories', 'docs', 'event-stream', 'me', 'projects', 'team-members']
 APPROVED_ROWS = {
     ('GET', '/api/conversations'),
+    ('GET', '/api/conversations/unread-count'),   # story 5228 AC1
     ('GET', '/api/conversations/{conversation_id}'),
     ('GET', '/api/conversations/{conversation_id}/messages'),
     ('GET', '/api/conversations/{conversation_id}/messages/search'),
@@ -292,7 +293,6 @@ def test_no_gate_organization_share_transition_or_bulk_route_is_a_row():
         ("PATCH", "/api/stories/bulk"), ("POST", "/api/docs/reorder"), ("DELETE", "/api/stories/{id}"), ("DELETE", "/api/docs/{id}"), ("POST", "/api/conversations"),
         ("PATCH", "/api/conversations/{conversation_id}"), ("POST", "/api/conversations/{conversation_id}/participants"), ("POST", "/api/stories/{id}/workflow-line/withdraw"),
         ("GET", "/api/conversations/recent-outside-project"),  # its purpose is to show conversations OUTSIDE the bound project
-        ("GET", "/api/conversations/unread-count"),  # an organization-wide sum with no project filter
     }
     excl = {(r["method"], r["path"]) for r in c["excluded_routes"]}
     assert must_be_excluded <= excl, f"must stay excluded: {sorted(must_be_excluded - excl)}"
@@ -528,6 +528,8 @@ ACTIVE_ROWS = {
     ("POST", "/api/docs"), ("PATCH", "/api/docs/{id}"),
     # story 5228 (AC2): the two agent reads — the agent list and one agent, each with whether it is connected (ten cells; the server builds them · test_5228_gateway_agents_read_realdb.py)
     ("GET", "/api/team-members"), ("GET", "/api/team-members/{id}"),
+    # story 5228 (AC1): the chats' unread total — the server counts only the rooms of the binding (test_5228_gateway_unread_count_realdb.py)
+    ("GET", "/api/conversations/unread-count"),
 }
 # story 5215: the one row whose bound key may be absent, and only for a binding of the whole organization (which has no project to name)
 OMITTABLE_WHOLE_ORG = {("GET", "/api/conversations"): ["project_id"]}
@@ -741,7 +743,7 @@ def test_every_query_cell_is_classified_against_the_real_route_parameters(backen
         sent = {ren.get(k, k) for k in q}
         assert sent <= declared, f"{where}: {sorted(sent - declared)} is not a parameter of the route — the server would ignore it, so the cell promises nothing"
         assert declared == sent | set(rejected), f"{where}: a parameter the route declares is neither carried nor rejected (a new parameter needs a decision): {sorted(declared ^ (sent | set(rejected)))}"
-    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1 + 2, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me`, the project list and the two agent reads have a filled query cell; the doc comments and backlinks reads stay blank"
+    assert filled == 7 + 10 + 7 + 6 + 1 + 1 + 1 + 2 + 1, "the seven conversation reads, the ten write rows, the seven story reads, the six doc reads, the event stream, `me`, the project list, the two agent reads and the unread total have a filled query cell; the doc comments and backlinks reads stay blank"
     # the list of conversations is narrowed by the bound project: the key is required and `include_agent_conversations` stays out
     lst = next(r for r in c["allow"] if (r["method"], r["path"]) == ("GET", "/api/conversations"))
     assert lst["query_bound"] == ["project_id"] and "include_agent_conversations" in lst["query_rejected"]
@@ -925,4 +927,4 @@ def test_every_response_kind_cell_matches_the_real_handler_and_the_real_server_r
         else:
             assert "text/event-stream" in raw and re.search(r"status:\s*200", raw) and "upstream.body" in raw, f"{where}: a 200 stream of the upstream body"
             assert cell["success_statuses"] == [200]
-    assert seen == {"envelope": 25, "proxy_json": 11, "event_stream": 1}, seen  # 11 = seven conversation reads + three conversation writes + the doc PATCH · 25 = the 23 before + the two agent reads (story 5228 AC2)
+    assert seen == {"envelope": 25, "proxy_json": 12, "event_stream": 1}, seen  # 12 = eight conversation reads (story 5228 AC1: + the unread total) + three conversation writes + the doc PATCH · was 11 = seven conversation reads + three conversation writes + the doc PATCH · 25 = the 23 before + the two agent reads (story 5228 AC2)

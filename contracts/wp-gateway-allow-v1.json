@@ -38,7 +38,8 @@
     "message pointers (read side)": "read (story 5216 S4b, codex round 2): a message the room already holds may carry pointers to things of another project (`references`, `card`, `unfurl`, `under_refs`: `{kind, ref}` ids, no title or body) — they are ids only, and every route that would resolve one (stories · docs) is not carried for a gateway session. Baseline, not narrowed here.",
     "GET /api/me": "read and settled (story 5216 A): the answer is the binding itself — its organization, its project (null = the whole organization), the person's seat and the line's role; no header or key moves it, and nothing of the account's settings is given.",
     "GET /api/projects": "read and settled (story 5228): the web route `projects/route.ts GET` reads no query and asks the server's `GET /api/v2/projects`; the row is ON for a gateway session, which gets the person's own list narrowed to the binding (one project, or what the person may see in the bound organization) as `{id, name, slug}` only. It is the answer to «which projects are mine» that a whole-organization binding needs to open the docs of one project (`GET /api/docs` needs a `project_id`) — the project list was an excluded group until then; every other route of the group is named in `excluded_routes`.",
-    "GET /api/team-members": "read and settled (story 5228 AC2): the server's gateway branch lists the active AGENTS of the binding only (ten cells each); `type` is forced to `agent` for a gateway session, so a screen that asks for people gets agents, never a person. The route's other parameters stay out (`query_rejected`). The same group's writes and every other read are named exclusions."
+    "GET /api/team-members": "read and settled (story 5228 AC2): the server's gateway branch lists the active AGENTS of the binding only (ten cells each); `type` is forced to `agent` for a gateway session, so a screen that asks for people gets agents, never a person. The route's other parameters stay out (`query_rejected`). The same group's writes and every other read are named exclusions.",
+    "GET /api/conversations/unread-count": "read and settled (story 5228 AC1): the web route `conversations/unread-count/route.ts GET` reads no query and asks the server's `GET /api/v2/conversations/unread-count`; the row is ON for a gateway session, which gets the person's OWN unread total counted over the rooms of the binding's organization and — when a project is bound — of that project only (a room of another project, or without a project, adds 0; a room the person is not in adds 0; the person's own lines add 0). The answer is `{count}` and nothing else. Why this one line: the chat screens of a connected window show the same badge on the chats icon as the web's own bar does, and the badge is the only thing a person cannot see from inside the bound project. What it does not show: which room, who wrote, what was written, or anything about another project — only how many lines of the bound project are waiting."
   },
   "response_notes": {
     "errors": "Error bodies are not one shape: the web envelope `{data:null, error:{code, message, details?}, meta:null}` (apiError · handleApiError · the server's global handler) · the rate-limit answer `ApiErrors.tooManyRequests` = `{\"error\":\"Rate limit exceeded\"}` with status 429 and `X-RateLimit-*` · `Retry-After` headers (NOT the envelope; only the rows whose handler calls it can answer it) · FastAPI's own 422 `{\"detail\":[…]}` · the stream's `{error:{code,message}}` with no data or meta · a proxy-built envelope for an unreachable or slow server (503 · 499 · 502). What the gateway does with an error body is decided on the daemon side, not here.",
@@ -355,6 +356,29 @@
       },
       "idempotency": "n/a",
       "resource_scope_check": "server (story 5216 S4b, `services/gateway_scope.room_in_scope`): the room named by the path must be a room of the binding's organization AND of the bound project, else the 404 of no room (a room of another project, or without a project, is not told apart from none); then the room's own rule as for any person (a participant). An `X-Org-Id` other than the binding's is refused 403 `scope_forbidden`. Tested: test_5216_gateway_conversation_lines_realdb.py test_02 · test_03.",
+      "blank_cells": [],
+      "active": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/unread-count",
+      "backend_path": "/api/v2/conversations/unread-count",
+      "kind": "read",
+      "query": [],
+      "query_bound": [],
+      "query_rejected": {},
+      "body": null,
+      "body_cap_bytes": 0,
+      "content_kind": "none",
+      "response_kind": {
+        "kind": "proxy_json",
+        "success_statuses": [
+          200
+        ],
+        "extra_top_level_keys": []
+      },
+      "idempotency": "n/a",
+      "resource_scope_check": "server (story 5228, `routers/conversations.py get_unread_count_total` + `_list_unread_counts_stmt(scope_org_id, scope_project_id)`): the number is the person's OWN unread count (a room counts only for a participant: another person's rooms are never counted) over the rooms of the binding's organization AND, when a project is bound, of that project only — a room of another project, or without a project, adds 0 (the unscoped person's total sums every room of the organization; a gateway session never gets that). The answer is `{count}` and nothing else (no room name, no sender, no text). An `X-Org-Id` other than the binding's, or an `X-Project-Id` other than the bound project, is refused 403 `scope_forbidden`. Tested: test_5228_gateway_unread_count_realdb.py test_01 · test_02 · test_03 · test_04.",
       "blank_cells": [],
       "active": true
     },
@@ -1429,11 +1453,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/conversations/unread-count",
-      "reason": "the count sums ALL the caller's rooms of the organization and the route has no project filter (backend get_unread_count_total docstring: «org-wide aggregate»); it cannot be limited to the bound project — reopen only if the server gains a project filter"
-    },
-    {
-      "method": "GET",
       "path": "/api/docs/{id}/share"
     },
     {
@@ -1670,7 +1689,7 @@
       "reason": "a change to a member (profile · avatar · presence · claim · removal): the second computer reads agents, it does not change members"
     }
   ],
-  "active_rows": 34,
+  "active_rows": 35,
   "agent_cells": [
     "id",
     "name",

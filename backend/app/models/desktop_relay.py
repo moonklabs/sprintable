@@ -23,7 +23,8 @@ from app.services.agent_runtime import DESKTOP_RUNTIME_IDS
 # story 4988 (0492 · P8): `file_download` — the same road to DOWNLOAD one file (up to 8 MiB, as sealed chunks); payload exactly the same {project_id, envelope}
 # story 5025 (0500 · C1): `capability_set` — the SERVER's own signed set of what each pinned phone may do on this computer; payload exactly {envelope} (the host checks the signature; the server never reads it back)
 # story 4993 (0495 · P2 same-network direct): `direct_open` — a paired phone's SEALED ask for a short-lived door on its own computer; payload exactly {envelope} (no session, no address: the computer answers with a sealed `direct_offer`)
-COMMAND_KINDS = ("start_session", "send_prompt", "answer_approval", "stop_session", "end_session", "clock", "read_changes", "file_list", "file_read", "file_download", "direct_open", "capability_set")
+# story 5227 (0525 · ⑥): `chat_add` — a paired phone's SEALED ask to add the CHAT key to a pairing it already has (no new QR); payload exactly {envelope}: the phone's keys and the signature are inside, the server never reads them
+COMMAND_KINDS = ("start_session", "send_prompt", "answer_approval", "stop_session", "end_session", "clock", "read_changes", "file_list", "file_read", "file_download", "direct_open", "capability_set", "chat_add")
 COMMAND_STATES = ("queued", "delivered", "acked", "done", "failed", "rejected")
 # a command's state moves forward only: queued → delivered → acked → one end
 COMMAND_STATE_ORDER = {"queued": 0, "delivered": 1, "acked": 2, "done": 3, "failed": 3, "rejected": 3}
@@ -308,8 +309,8 @@ class DesktopFileRead(Base):
 
 
 class DesktopDirectAsk(Base):
-    """story 4993 (0495 · P2): one short-lived ASK for a same-network direct door. Who asked (`viewer_id`), which computer (`setup_id`) and the press's own key are written when the row is made; the computer's SEALED answer (`payload` =
-    {"envelope": …} — the server cannot open it: no address, no port, no ticket) is written once and is deleted the moment its person reads it, at `expires_at` (asked + 60 seconds: the door itself lives 20), with its command, and when its
+    """story 4993 (0495 · P2): one short-lived ASK for a same-network direct door (story 5227: and, in the same table, for a `chat_add` — told apart by the kind of its command). Who asked (`viewer_id`), which computer (`setup_id`) and the press's own key are written when the row is made; the computer's SEALED answer (`payload` =
+    {"envelope": …} — the server cannot open it: no address, no port, no ticket) is written once and is deleted the moment its person reads it, at `expires_at` (asked + 60 seconds for a direct door — the door itself lives 20 — and + 120 seconds for a `chat_add` ask, whose answer waits for the computer's own system window; story 5227), with its command, and when its
     computer is disconnected / its pairing person's account is closed / the organization's remote control is turned off. Nothing of it is kept in a log."""
 
     __tablename__ = "desktop_direct_asks"

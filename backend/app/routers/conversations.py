@@ -28,6 +28,7 @@ from app.dependencies.auth import (
     get_current_user,
     get_current_user_or_gateway,
     get_verified_org_id,
+    get_verified_org_id_or_gateway,
     get_verified_org_id_no_project_gate,
     gateway_commit_guard,
     get_verified_org_id_no_project_gate_or_gateway,
@@ -361,7 +362,7 @@ def _unread_count_stmt(conversation_id: uuid.UUID, member_id: uuid.UUID, since: 
     )
 
 
-def _list_unread_counts_stmt(member_id: uuid.UUID, conv_id_list: list[uuid.UUID] | None = None):
+def _list_unread_counts_stmt(member_id: uuid.UUID, conv_id_list: list[uuid.UUID] | None = None, *, scope_org_id: uuid.UUID | None = None, scope_project_id: uuid.UUID | None = None):
     """list_conversations 배치 unread_count — 단일 JOIN+GROUP BY(N+1 방지, §4-2).
 
     대화마다 기준 시각(last_read_at)이 다른 상관 카운트라 순수 IN 배치로는 불가 — JOIN
@@ -396,10 +397,17 @@ def _list_unread_counts_stmt(member_id: uuid.UUID, conv_id_list: list[uuid.UUID]
     )
     if conv_id_list is not None:
         stmt = stmt.where(ConversationParticipant.conversation_id.in_(conv_id_list))
+    # story 5228: a gateway session counts the rooms of its bound organization (and, when one is bound, its project) only
+    if scope_org_id is not None or scope_project_id is not None:
+        stmt = stmt.join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
+        if scope_org_id is not None:
+            stmt = stmt.where(Conversation.org_id == scope_org_id)
+        if scope_project_id is not None:
+            stmt = stmt.where(Conversation.project_id == scope_project_id)
     return stmt
 
 
-def _total_unread_count_stmt(member_id: uuid.UUID):
+def _total_unread_count_stmt(member_id: uuid.UUID, *, scope_org_id: uuid.UUID | None = None, scope_project_id: uuid.UUID | None = None):
     """story #1992: GNB 채팅 unread 총합(count-only) — caller의 전 참여 대화(페이지네이션 무관)
     unread_count SUM.
 
@@ -409,7 +417,7 @@ def _total_unread_count_stmt(member_id: uuid.UUID):
     있어야 그룹행이 생기므로, 참여 대화가 전무하거나 전부 unread 0이면 서브쿼리 결과가 0행 —
     COALESCE(SUM(...), 0)으로 NULL을 0으로 정규화한다.
     """
-    per_conv = _list_unread_counts_stmt(member_id).subquery()
+    per_conv = _list_unread_counts_stmt(member_id, scope_org_id=scope_org_id, scope_project_id=scope_project_id).subquery()
     return select(func.coalesce(func.sum(per_conv.c.unread_count), 0))
 
 
@@ -2389,8 +2397,8 @@ async def list_conversations_by_work_item(
 async def get_unread_count_total(
     # story #2451(§6 Phase3 A1): 고빈도 카운터·create→self-read 흐름 없음 → read replica.
     db: AsyncSession = Depends(get_read_db),
-    auth: AuthContext = Depends(get_current_user),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    auth: AuthContext = Depends(get_current_user_or_gateway),     # story 5228: a route a gateway session may call says so
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
 ) -> dict:
     """GET /api/v2/conversations/unread-count — story #1992: GNB 채팅 unread 총합(count-only).
 
@@ -2409,7 +2417,13 @@ async def get_unread_count_total(
     org_member.id로 해소되어 이 갭이 없다.
     """
     sender = await _resolve_member(auth, org_id, db)
-    total = (await db.execute(_total_unread_count_stmt(sender.id))).scalar_one()
+    # story 5228: a GATEWAY session (a second computer / a phone) counts only what the list shows it: the rooms of its bound organization and — when a project is bound — of that project
+    # (the other rooms of the person are not counted, so the number cannot say anything about a project the session is not bound to). Anyone else: the organization-wide total, as before.
+    if _gateway_scope.gateway_of(auth) is not None:
+        stmt = _total_unread_count_stmt(sender.id, scope_org_id=org_id, scope_project_id=_gateway_scope.bound_project_of(auth))
+    else:
+        stmt = _total_unread_count_stmt(sender.id)
+    total = (await db.execute(stmt)).scalar_one()
     return {"count": int(total)}
 
 

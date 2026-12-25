@@ -19,7 +19,7 @@ def vec() -> dict:
 
 
 def test_the_servers_field_lists_are_the_contracts(vec):
-    assert set(ga.APPROVAL_FIELDS) == {"approve_binding", "acknowledge_notice", "revoke_notice"}
+    assert set(ga.APPROVAL_FIELDS) == {"approve_binding", "acknowledge_notice", "revoke_notice", "authorize_secret_op"}
     for op, names in ga.APPROVAL_FIELDS.items():
         assert vec[op]["fields"] == names, op
 
