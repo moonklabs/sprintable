@@ -4,15 +4,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import Image from 'next/image';
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Loader2, X } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 
-import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { useChatOnlyScreen, useFileSaver } from '@/lib/chat-only-screen';
 import { canOptimizePicture } from '@/lib/optimizable-picture';
 import { fetchWithAuth } from '@/lib/db/client';
 import { Button } from '@/components/ui/button';
 import { MessageContextMenu } from './message-context-menu';
 import { useImageActions } from './use-image-actions';
+import { ReceivedFile, type ReceivedFileHandle } from './received-file';
 
 /**
  * story #2037 — 채팅 이미지 첨부 확대 뷰(라이트박스).
@@ -45,6 +46,8 @@ export interface LightboxItem {
   alt: string;
   /** story #5002 — 기본은 이미지. 'video'면 영상 재생 칸으로 연다. */
   kind?: 'image' | 'video';
+  /** story 5254 — which attachment of which message this is, so the second computer's «download» can receive its ORIGINAL (pieces → the app's saver, like any other file) instead of asking the browser to save a small copy */
+  receive?: { messageId: string; index: number; size?: number };
 }
 
 interface ImageLightboxProps {
@@ -62,7 +65,12 @@ const ZOOM_SCALE = 2;
 
 export function ImageLightbox({ items, startIndex, conversationId, storyId, onClose }: ImageLightboxProps) {
   const t = useTranslations('chats');
+  const locale = useLocale();
   const chatOnly = useChatOnlyScreen(); // story 5215: on the second computer the picture is a small one — it says so, and there is no original to open
+  const saver = useFileSaver(); // story 5254: where the app can save a file, the original is received by the same path as any other file
+  const receiveRef = useRef<ReceivedFileHandle | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'receiving' | 'ready' | 'failed' | 'elsewhere'>('idle'); // (the receive card's own state: the «다운로드» is held while a receive is under way)
+  const [unavailable, setUnavailable] = useState<string | null>(null); // (`messageId:index` the main computer could not give — an older one: the card says so, and nothing is left that presses a receive that does nothing)
   const [index, setIndex] = useState(startIndex);
   const [signState, setSignState] = useState<SignState>('fetching');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -79,6 +87,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
   const ownSignedUrl = current && signedFor === current.storedUrl ? signedUrl : null;
   const hasMultiple = items.length > 1;
   const isVideo = current?.kind === 'video';
+  const original = chatOnly && saver !== null && !isVideo && current?.receive && unavailable !== `${current.receive.messageId}:${current.receive.index}` ? current.receive : null; // (the browser's own save is refused by the second computer's window: there the person is given the receive, or no button)
 
   // AC4 — history: 열 때 1회 push, 실제 뒤로가기만 가로채 닫는다(위 상단 주석 근거).
   const pushedRef = useRef(false);
@@ -215,17 +224,19 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
                   >
                     <Copy className="size-ds-icon-sm" aria-hidden />
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={imageBusy}
-                    onClick={() => void saveImage(current.storedUrl, current.alt, ownSignedUrl)}
-                    aria-label={t('mediaDownload')}
-                    className="size-9 touch:size-11 rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim disabled:opacity-50"
-                  >
-                    <Download className="size-ds-icon-sm" aria-hidden />
-                  </Button>
+                  {(!chatOnly || original) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={imageBusy || (original !== null && phase === 'receiving')}
+                      onClick={() => { if (original) receiveRef.current?.receive(); else void saveImage(current.storedUrl, current.alt, ownSignedUrl); }}
+                      aria-label={t('mediaDownload')}
+                      className="size-9 touch:size-11 rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim disabled:opacity-50"
+                    >
+                      <Download className="size-ds-icon-sm" aria-hidden />
+                    </Button>
+                  )}
                 </>
               )}
               {signState === 'ok' && signedUrl && !chatOnly && (
@@ -278,7 +289,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
             {signState === 'denied' && (
               <p className="text-sm text-on-scrim/70">{t('attachmentDenied')}</p>
             )}
-            {signState === 'elsewhere' && <p className="text-sm text-on-scrim">{t('chatOnlyFileElsewhere')}</p>}
+            {signState === 'elsewhere' && (original ? null : <p className="text-sm text-on-scrim">{t('chatOnlyFileElsewhere')}</p>)}
             {signState === 'expired' && (
               <button
                 type="button"
@@ -350,14 +361,20 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               </div>
             )}
           </div>
-          {chatOnly && !isVideo && signState !== 'elsewhere' && <p className="m-0 flex-shrink-0 px-4 pb-4 text-center text-sm text-on-scrim">{t('chatOnlySmallPicture')}</p>}
+          {chatOnly && !isVideo && signState !== 'elsewhere' && !original && <p className="m-0 flex-shrink-0 px-4 pb-4 text-center text-sm text-on-scrim">{t('chatOnlySmallPicture')}</p>}
+          {original && current && (
+            // story 5254 — the original is received here, the same way as a file: the card below is the receive's own (progress · «열기» · «폴더에서 보기» · its failure lines), and the «download» above presses its «받기»
+            <div className="mx-auto mb-4 w-full max-w-sm flex-shrink-0 rounded-ds-bubble bg-background px-1 py-1 text-foreground">
+              <ReceivedFile key={`${original.messageId}:${original.index}`} ref={receiveRef} onPhase={setPhase} onUnavailable={() => setUnavailable(`${original.messageId}:${original.index}`)} conversationId={conversationId ?? ''} messageId={original.messageId} index={original.index} name={current.alt} size={original.size} locale={locale} />
+            </div>
+          )}
           {pictureMenu && current && ownSignedUrl && (
             <MessageContextMenu
               x={pictureMenu.x}
               y={pictureMenu.y}
               isMine={false}
               imageOnly
-              imageActions={{ onCopyImage: () => void copyImage(current.storedUrl, ownSignedUrl), onSaveImage: () => void saveImage(current.storedUrl, current.alt, ownSignedUrl) }}
+              imageActions={{ onCopyImage: () => void copyImage(current.storedUrl, ownSignedUrl), onSaveImage: original ? (phase === 'receiving' ? undefined : () => receiveRef.current?.receive()) : chatOnly ? undefined : () => void saveImage(current.storedUrl, current.alt, ownSignedUrl) }}
               onReply={() => {}}
               onCopy={() => {}}
               onDelete={() => {}}
