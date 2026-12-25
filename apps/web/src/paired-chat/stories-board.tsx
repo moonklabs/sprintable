@@ -72,6 +72,7 @@ export default function StoriesBoard({ projectId, query, statuses, statusWord, r
   const t = useTranslations('chats');
   const [cols, setCols] = useState<Record<string, Column>>({});
   const seq = useRef(0);
+  const dropping = useRef(false);
   // a drag needs a held press (a plain press is «open»; a finger that moves is a scroll); the keyboard drag of the main board is not carried (the pane of a story has the status select)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { delay: 250, tolerance: 8 } }), useSensor(KeyboardSensor));
 
@@ -107,16 +108,20 @@ export default function StoriesBoard({ projectId, query, statuses, statusWord, r
   const onDragEnd = async (e: DragEndEvent) => {
     const to = e.over ? String(e.over.id) : null;
     const hit = find(String(e.active.id));
-    if (!hit || !to || to === hit.from || !statuses.includes(to)) return;
-    // (shown at once in its new column; the answer decides — either way the columns ask again below, so what stays is what the server says)
-    setCols((was) => ({
-      ...was,
-      [hit.from]: { ...(was[hit.from] ?? EMPTY), rows: (was[hit.from]?.rows ?? []).filter((r) => r.id !== hit.story.id) },
-      [to]: { ...(was[to] ?? EMPTY), rows: [{ ...hit.story, status: to }, ...(was[to]?.rows ?? [])] },
+    if (!hit || !to || to === hit.from || !statuses.includes(to) || dropping.current) return; // (one write at a time)
+    dropping.current = true;
+    const was = cols; const mine = seq.current;
+    // (shown at once in its new column; the answer decides: a saved move makes the screen ask again (its refresh key), a refused one puts the columns back as they were)
+    setCols((c) => ({
+      ...c,
+      [hit.from]: { ...(c[hit.from] ?? EMPTY), rows: (c[hit.from]?.rows ?? []).filter((r) => r.id !== hit.story.id) },
+      [to]: { ...(c[to] ?? EMPTY), rows: [{ ...hit.story, status: to }, ...(c[to]?.rows ?? [])] },
     }));
-    await onMove({ id: hit.story.id, title: hit.story.title }, to);
-    const mine = ++seq.current;
-    for (const s of [hit.from, to]) void load(s, null, mine);
+    try {
+      const saved = await onMove({ id: hit.story.id, title: hit.story.title }, to);
+      // (another project · search · refresh began meanwhile: its columns are not mine to put back)
+      if (!saved && mine === seq.current) setCols(was);
+    } finally { dropping.current = false; }
   };
 
   const anyLoaded = statuses.some((s) => cols[s]?.loaded);

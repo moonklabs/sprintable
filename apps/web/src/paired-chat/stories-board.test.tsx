@@ -153,6 +153,43 @@ describe('the board view of the stories screen', () => {
     expect(pointer?.options?.activationConstraint?.tolerance).toBeGreaterThan(0);
   });
 
+  it('⭐ a second drop while the first write is still going is ignored (one write at a time)', async () => {
+    await show(); await toBoard();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const was = global.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'PATCH') { asked.push({ method: 'PATCH', url: String(input), body: String(init?.body) }); await gate; return json({ data: { id: S(1), status: 'done' } }); }
+      return (was as typeof fetch)(input, init);
+    }));
+    asked = [];
+    await act(async () => { void captured.onDragEnd!({ active: { id: S(1) }, over: { id: 'done' } }); });
+    await act(async () => { void captured.onDragEnd!({ active: { id: S(2) }, over: { id: 'done' } }); });
+    expect(asked.filter((a) => a.method === 'PATCH')).toHaveLength(1);
+    await act(async () => { release(); }); await settle();
+    // (and after it ended, the next drop is carried again)
+    await drop(S(3), 'done');
+    expect(asked.filter((a) => a.method === 'PATCH')).toHaveLength(2);
+  });
+
+  it('⭐ a refused write that ends AFTER another search began does not put the old columns back over the new ones', async () => {
+    await show(); await toBoard();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const was = global.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'PATCH') { await gate; return json({ error: { code: 'nope' } }, 500); }
+      return (was as typeof fetch)(input, init);
+    }));
+    await act(async () => { void captured.onDragEnd!({ active: { id: S(1) }, over: { id: 'done' } }); });
+    stories = stories.filter((x) => x.id === S(4)); // (what the NEW search finds)
+    const input = q('paired-stories-search') as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '끝난'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await settle();
+    await act(async () => { release(); }); await settle();
+    expect(inColumn('backlog')).toEqual([]); expect(inColumn('in-progress')).toEqual([]); expect(inColumn('done')).toEqual(['14끝난 스토리']);
+  });
+
   it('a drop on its own column, on nothing, or on a place that is no status writes nothing', async () => {
     await show(); await toBoard(); asked = [];
     await drop(S(1), 'backlog'); await drop(S(1), null); await drop(S(1), 'not-a-status'); await drop('77777777-0000-4000-8000-000000000000', 'done');
