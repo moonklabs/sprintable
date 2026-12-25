@@ -68,12 +68,19 @@ export function pickerBounds(f: Extract<FormField, { kind: 'date' }>, timeZone: 
   return { min: day(f.min), max: day(f.max) };
 }
 
-/** an ISO moment with its offset as whole MICROseconds since the epoch — the server keeps a stored bound to the microsecond, `Date.parse` only to the millisecond; NaN for anything that is not such a moment */
-export function micros(iso: string): number {
-  const m = /^(.*?)(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(iso);
-  if (!m) return Number.NaN;
-  const whole = Date.parse(`${m[1]}${m[3]}`);
-  return whole * 1000 + (m[2] ? Number(m[2].padEnd(6, '0')) : 0);
+/** how two ISO moments (with their offsets) order — to the MICROsecond, as the server keeps a stored bound; `Date.parse` only reaches the millisecond. Seconds and the sub-second part are compared apart, so no number
+ *  ever outgrows the safe integers (a year 9999 is fine). NaN when either is not such a moment — the caller then says nothing (the server judges). */
+export function compareMoments(a: string, b: string): number {
+  const parts = (iso: string): [number, number] | null => {
+    const m = /^(.*?)(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(iso);
+    if (!m) return null;
+    const ms = Date.parse(`${m[1]}${m[3]}`); // (no fraction in what is parsed: a whole number of seconds)
+    return Number.isNaN(ms) ? null : [ms / 1000, m[2] ? Number(m[2].padEnd(6, '0')) : 0];
+  };
+  const x = parts(a);
+  const y = parts(b);
+  if (!x || !y) return Number.NaN;
+  return x[0] !== y[0] ? Math.sign(x[0] - y[0]) : Math.sign(x[1] - y[1]);
 }
 
 export function problemsOf(fields: FormField[], draft: Draft, timeZone: string): Record<string, Problem> {
@@ -93,7 +100,7 @@ export function problemsOf(fields: FormField[], draft: Draft, timeZone: string):
       } else {
         const iso = day ? localMomentIso(day, time, timeZone) : null;
         if (!iso) out[f.id] = 'time'; // (a day without its time, or a time without its day)
-        else if ((f.min && micros(iso) < micros(f.min)) || (f.max && micros(iso) > micros(f.max))) out[f.id] = 'range';
+        else if ((f.min && compareMoments(iso, f.min) < 0) || (f.max && compareMoments(iso, f.max) > 0)) out[f.id] = 'range';
       }
     } else if (f.kind === 'check') {
       if (f.required && v !== true) out[f.id] = 'required';

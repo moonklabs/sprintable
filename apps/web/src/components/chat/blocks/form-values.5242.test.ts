@@ -1,7 +1,7 @@
 // story 5242 — the values of a `form` card: what is still missing · what goes to the server · a moment always carries its offset (read in THIS computer's time zone).
 import { describe, expect, it } from 'vitest';
 import type { FormField } from './block-types';
-import { displayOf, initialDraft, localMomentIso, localToday, micros, pickerBounds, problemsOf, timeKey, valuesOf } from './form-values';
+import { displayOf, initialDraft, localMomentIso, localToday, compareMoments, pickerBounds, problemsOf, timeKey, valuesOf } from './form-values';
 
 const SEOUL = 'Asia/Seoul';
 
@@ -53,11 +53,15 @@ describe('a day or a moment outside the stored min / max is said before the send
 });
 
 describe('a stored bound is read to the MICROsecond, as the server reads it', () => {
-  it('⭐ micros keeps what Date.parse drops, and orders moments of different offsets', () => {
-    expect(micros('2026-01-10T00:00:00.000001Z') - micros('2026-01-10T00:00:00Z')).toBe(1);
-    expect(micros('2026-01-10T09:00:00+09:00')).toBe(micros('2026-01-10T00:00:00Z'));
-    expect(micros('2026-01-10T00:00:00.5Z') - micros('2026-01-10T00:00:00Z')).toBe(500000);
-    expect(Number.isNaN(micros('2026-01-10T00:00:00'))).toBe(true);
+  it('⭐ compareMoments keeps what Date.parse drops, orders moments of different offsets, and does not lose a microsecond far from 1970', () => {
+    expect(compareMoments('2026-01-10T00:00:00Z', '2026-01-10T00:00:00.000001Z')).toBe(-1);
+    expect(compareMoments('2026-01-10T00:00:00.000002Z', '2026-01-10T00:00:00.000001Z')).toBe(1);
+    expect(compareMoments('2026-01-10T09:00:00+09:00', '2026-01-10T00:00:00Z')).toBe(0);
+    expect(compareMoments('2026-01-10T00:00:00.5Z', '2026-01-10T00:00:00.500000Z')).toBe(0);
+    expect(compareMoments('2300-01-10T00:00:00Z', '2300-01-10T00:00:00.000001Z')).toBe(-1);   // (year 2300: seconds × 1000 would already be past the safe integers)
+    expect(compareMoments('9999-12-31T23:59:59.999999Z', '9999-12-31T23:59:59.999998Z')).toBe(1);
+    expect(compareMoments('2026-01-10T03:00Z', '2026-01-10T03:00:00Z')).toBe(0);              // (the server also keeps a moment without seconds)
+    expect(Number.isNaN(compareMoments('2026-01-10T00:00:00', '2026-01-10T00:00:00Z'))).toBe(true);
   });
   it('⭐ a pick of 00:00 UTC is BEFORE a min of 00:00:00.000001Z (the server says 422 — the card says it first)', () => {
     const f = { id: 'd', kind: 'date', label: 'd', mode: 'datetime', min: '2026-01-10T00:00:00.000001Z' } as FormField;
