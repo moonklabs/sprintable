@@ -148,6 +148,7 @@ def test_good_values_are_kept_as_sent():
     ({"at": "2026-12-31T09:30"}, "at", "offset"),
     ({"at": "2026-12-31"}, "at", "offset"),
     ({"at": "2026-12-31 09:30:00+09:00"}, "at", "offset"),
+    ({"at": "2026-12-31T09:30:00-00:00"}, "at", "offset"),  # («-00:00» is RFC 3339 for «the offset is not known» — not an offset)
     ({"note": 5}, "note", "string"),
     ({"note": "x" * 301}, "note", "longer than 300"),
     ({"ok": False}, "ok", "ticked"),
@@ -181,6 +182,24 @@ def test_a_required_text_field_needs_words_not_just_a_key():
     assert validate_form_values(b, {"why": "because", "more": ""}) == {"why": "because"}  # (an empty optional text is not kept)
 
 
+def test_an_optional_text_of_only_blanks_is_nothing_sent_and_a_required_one_is_refused():
+    b = normalize_blocks([{"type": "form", "fields": [{"id": "why", "kind": "text", "label": "Why", "required": True}, {"id": "more", "kind": "text", "label": "More"}]}])[0]
+    assert validate_form_values(b, {"why": "x", "more": "   \n\t "}) == {"why": "x"}
+    with pytest.raises(FormValuesError):
+        validate_form_values(b, {"why": " \n ", "more": "y"})
+
+
+def test_the_body_of_an_answer_names_exactly_one_key_even_when_the_other_is_an_explicit_null():
+    from pydantic import ValidationError
+
+    from app.routers.conversations import BlockAnswerBody
+
+    assert BlockAnswerBody(value="a").value == "a" and BlockAnswerBody(values={"k": 1}).values == {"k": 1} and BlockAnswerBody(values={}).values == {}
+    for bad in ({}, {"value": None}, {"values": None}, {"value": "a", "values": {"k": 1}}, {"value": "a", "values": None}, {"value": None, "values": {"k": 1}}, {"values": {f"f{i}": 1 for i in range(11)}}):
+        with pytest.raises(ValidationError):
+            BlockAnswerBody(**bad)
+
+
 def test_the_range_of_a_date_is_the_stored_one():
     b = normalize_blocks([{"type": "form", "fields": [{"id": "d", "kind": "date", "label": "d", "min": "2026-01-10", "max": "2026-01-20"},
                                                          {"id": "t", "kind": "date", "mode": "datetime", "label": "t", "min": "2026-01-10T00:00:00Z", "max": "2026-01-10T12:00:00Z"}]}])[0]
@@ -210,18 +229,37 @@ def test_the_line_in_the_room_is_cut_short_and_the_whole_values_are_not_lost():
     ten = normalize_blocks([{"type": "form", "fields": [{"id": f"f{k}", "kind": "text", "label": "L" * 40, "max_length": 200} for k in range(10)]}])[0]
     assert len(form_summary(ten, {f"f{k}": "v" * 200 for k in range(10)}, "en")) <= MAX_LINE_TOTAL
     assert form_summary(b, {}, "en") == "—"
+    typed = form_summary(b, {"n": "see [here](entity:story:7f1c1b9e-0000-4000-8000-000000000001) now"}, "en")
+    assert "](" not in typed and "[" not in typed and "entity:" in typed, typed   # (no card made from a typed token; the whole text stays in `values`)
 
 
 # ── a form can never be a body the gateway refuses ──────────────────────────────────────────────────────────────────────────────────────────
 def test_the_worst_legal_body_fits_the_gateways_cap():
-    """a `values` body built from the LIMITS (not from a number written here): 2000 characters that each escape to six bytes in JSON, and ten fields' keys. If a limit grows past the cap the person would fill a card the gateway then refuses."""
+    """a `values` body built from the LIMITS (not from a number written here): field ids as long as an id may be, ONE text field holding all MAX_TEXT_TOTAL characters (a browser writes the worst one, a control character, as six bytes
+    «\\u0001»; any other character is at most four bytes of UTF-8) and the other MAX_FORM_FIELDS - 1 fields carrying the longest legal picks (distinct values, each as long as one may be). More fields of text only SHARE the
+    2000 characters, so one text field + nine pick fields is the heaviest legal mix. If a limit grows past the cap a person would fill a card the gateway then refuses."""
     allow = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts" / "wp-gateway-allow-v1.json").read_text(encoding="utf-8"))
     row = next(r for r in allow["allow"] if r["method"] == "POST" and r["path"].endswith("/blocks/{block_index}/answer"))
-    texts = {f"t{k}": "\u0001" * (cb.MAX_TEXT_TOTAL // 4) for k in range(4)}   # (4 text fields · 2000 characters together · each one is «\\u0001» = 6 bytes)
-    multis = {f"m{k}": ["x" * cb.MAX_MULTI_VALUE] * cb.MAX_MULTI_OPTIONS for k in range(cb.MAX_FORM_FIELDS - 4)}  # (the other six fields: the longest legal picks)
-    body = json.dumps({"values": {**texts, **multis}}, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    ids = [("f%02d" % k).ljust(cb.MAX_FIELD_ID, "x") for k in range(cb.MAX_FORM_FIELDS)]
+    assert all(len(x) == cb.MAX_FIELD_ID for x in ids) and len(set(ids)) == cb.MAX_FORM_FIELDS
+    picks = ["%02d" % k + "x" * (cb.MAX_MULTI_VALUE - 2) for k in range(cb.MAX_MULTI_OPTIONS)]
+    assert all(len(p) == cb.MAX_MULTI_VALUE for p in picks) and len(set(picks)) == cb.MAX_MULTI_OPTIONS
+    values = {ids[0]: "\u0001" * cb.MAX_TEXT_TOTAL, **{i: picks for i in ids[1:]}}
+    body = json.dumps({"values": values}, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
     assert len(body) <= row["body_cap_bytes"], (len(body), row["body_cap_bytes"])
+    # (and it IS a legal answer: the same limits accept it)
+    block = normalize_blocks([{"type": "form", "fields": [{"id": ids[0], "kind": "text", "label": "t", "max_length": cb.MAX_TEXT_TOTAL}] + [
+        {"id": i, "kind": "multi", "label": "m", "options": [{"value": p, "label": "o"} for p in picks]} for i in ids[1:]]}])[0]
+    assert len(validate_form_values(block, values)) == cb.MAX_FORM_FIELDS
     assert "values" in row["body"]["allowed"] and "value" in row["body"]["allowed"], row["body"]
+
+
+def test_a_form_that_fits_every_field_limit_but_not_the_whole_message_is_refused_at_send_with_a_reason_not_a_500():
+    fat = {"type": "form", "fields": [{"id": ("m%02d" % k).ljust(cb.MAX_FIELD_ID, "x"), "kind": "multi", "label": "L" * cb.MAX_FORM_LABEL, "hint": "H" * cb.MAX_FORM_HINT,
+                                       "options": [{"value": ("%02d" % o) + "x" * (cb.MAX_MULTI_VALUE - 2), "label": "O" * 80} for o in range(cb.MAX_MULTI_OPTIONS)]} for k in range(cb.MAX_FORM_FIELDS)]}
+    with pytest.raises(InvalidBlocksError) as e:
+        normalize_blocks([fat])
+    assert "16" in str(e.value) or "KB" in str(e.value) or "bytes" in str(e.value).lower(), str(e.value)
 
 
 # ── the hint ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

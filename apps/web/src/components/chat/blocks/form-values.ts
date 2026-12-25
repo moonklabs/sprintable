@@ -6,7 +6,7 @@ import type { FormField } from './block-types';
  * field, so this is the screen's courtesy, not the rule). A `datetime` field is two inputs (a day · a clock time); the value sent is the moment WITH its offset, read in the viewer's own time zone.
  */
 export type Draft = Record<string, string | boolean | string[] | number>;
-export type Problem = 'required' | 'time' | 'count';
+export type Problem = 'required' | 'time' | 'count' | 'range';
 
 const timeKey = (id: string) => `${id}:time`;
 
@@ -73,10 +73,13 @@ export function problemsOf(fields: FormField[], draft: Draft, timeZone: string):
       const time = typeof draft[timeKey(f.id)] === 'string' ? (draft[timeKey(f.id)] as string) : '';
       if (f.mode === 'date') {
         if (f.required && !day) out[f.id] = 'required';
+        else if (day && ((f.min && day < f.min) || (f.max && day > f.max))) out[f.id] = 'range';
       } else if (!day && !time) {
         if (f.required) out[f.id] = 'required';
-      } else if (!day || !localMomentIso(day, time, timeZone)) {
-        out[f.id] = 'time'; // (a day without its time, or a time without its day)
+      } else {
+        const iso = day ? localMomentIso(day, time, timeZone) : null;
+        if (!iso) out[f.id] = 'time'; // (a day without its time, or a time without its day)
+        else if ((f.min && Date.parse(iso) < Date.parse(f.min)) || (f.max && Date.parse(iso) > Date.parse(f.max))) out[f.id] = 'range';
       }
     } else if (f.kind === 'check') {
       if (f.required && v !== true) out[f.id] = 'required';

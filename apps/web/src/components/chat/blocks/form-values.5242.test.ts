@@ -35,6 +35,23 @@ describe('localMomentIso — the offset is the viewer\'s own zone (named, never 
   });
 });
 
+describe('a day or a moment outside the stored min / max is said before the send', () => {
+  const dated = (mode: 'date' | 'datetime', min?: string, max?: string): FormField => ({ id: 'd', kind: 'date', label: 'd', mode, ...(min ? { min } : {}), ...(max ? { max } : {}) });
+  it('⭐ date mode: a day before min or after max → range; the edges are in', () => {
+    const f = dated('date', '2026-01-10', '2026-01-20');
+    expect(problemsOf([f], { d: '2026-01-09' }, SEOUL)).toEqual({ d: 'range' });
+    expect(problemsOf([f], { d: '2026-01-21' }, SEOUL)).toEqual({ d: 'range' });
+    expect(problemsOf([f], { d: '2026-01-10' }, SEOUL)).toEqual({});
+    expect(problemsOf([f], { d: '2026-01-20' }, SEOUL)).toEqual({});
+  });
+  it('⭐ datetime mode: compared as INSTANTS — 10:00 in Seoul is 01:00Z, before a min of 03:00Z although the day is the same', () => {
+    const f = dated('datetime', '2026-01-10T03:00:00Z');
+    expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '10:00' }, SEOUL)).toEqual({ d: 'range' });
+    expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '12:00' }, SEOUL)).toEqual({});
+    expect(problemsOf([dated('datetime', undefined, '2026-01-10T03:00:00Z')], { d: '2026-01-10', [timeKey('d')]: '12:01' }, SEOUL)).toEqual({ d: 'range' });
+  });
+});
+
 describe('what is missing and what is sent', () => {
   it('⭐ the required fields that are empty are named; a slider always has a value; the button needs none of the optional ones', () => {
     const d = initialDraft(FIELDS);

@@ -34,7 +34,7 @@ export function FormAnswerBlock({ block, conversationId, messageId, answers }: {
   const problems = useMemo(() => problemsOf(block.fields, draft, timeZone), [block.fields, draft, timeZone]);
   const missing = block.fields.filter((f) => problems[f.id]);
   const set = (id: string, v: Draft[string]) => { setDraft((d) => ({ ...d, [id]: v })); setTouched((x) => ({ ...x, [id]: true })); };
-  const problemText = (f: FormField, p: Problem): string => (p === 'required' ? t('blockFormRequired') : p === 'time' ? t('blockFormNeedTime') : t('blockFormPickCount'));
+  const problemText = (f: FormField, p: Problem): string => (p === 'required' ? t('blockFormRequired') : p === 'time' ? t('blockFormNeedTime') : p === 'range' ? t('blockFormOutOfRange') : t('blockFormPickCount'));
   const errorOf = (f: FormField) => (touched[f.id] && problems[f.id] ? problemText(f, problems[f.id]!) : undefined);
 
   if (answer) {

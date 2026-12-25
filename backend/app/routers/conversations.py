@@ -3155,7 +3155,8 @@ class BlockAnswerBody(BaseModel):
 
     @model_validator(mode="after")
     def _one_of_value_or_values(self) -> "BlockAnswerBody":
-        if (self.value is None) == (self.values is None):
+        sent = [k for k in ("value", "values") if k in self.model_fields_set]
+        if len(sent) != 1 or getattr(self, sent[0]) is None:
             raise ValueError("send exactly one of `value` (a button block) or `values` (a form block)")
         if self.values is not None and len(self.values) > 10:
             raise ValueError("`values` has more than 10 entries")

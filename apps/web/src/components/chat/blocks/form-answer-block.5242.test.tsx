@@ -10,6 +10,7 @@ import koMessages from '../../../../messages/ko.json';
 import { ChatBlocks } from './chat-blocks';
 import { parseBlocks } from './parse-blocks';
 import { ChatOnlyScreenProvider } from '@/lib/chat-only-screen';
+import { onChatBlockAnswered, type ChatBlockAnsweredDetail } from '@/lib/chat-block-answers';
 
 vi.mock('@/app/dashboard/dashboard-shell', () => ({ useDashboardContext: () => ({ projectId: 'proj-1', currentTeamMemberId: 'm-1', currentMemberType: 'human', role: 'member', projectMemberships: [] }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
@@ -142,6 +143,11 @@ describe('a send that does not go (story 5242 — never silent)', () => {
     expect(form()!.textContent).not.toContain('본체 앱');
   });
   it('a 422 says a value does not fit; a 409 shows the answer that stands', async () => {
+    const heard: ChatBlockAnsweredDetail[] = [];
+    const off = onChatBlockAnswered((d) => heard.push(d));
+    try { await body422then409(heard); } finally { off(); }
+  });
+  async function body422then409(heard: ChatBlockAnsweredDetail[]) {
     await render();
     await fill();
     stubFetch(() => ({ ok: false, status: 422, json: async () => ({ error: { message: 'values.when: …' } }) }));
@@ -151,6 +157,11 @@ describe('a send that does not go (story 5242 — never silent)', () => {
     stubFetch(() => ({ ok: false, status: 409, json: async () => ({ error: { code: 'BLOCK_ALREADY_ANSWERED', answer: ANSWER } }) }));
     await act(async () => { submit().click(); });
     await settle();
-    expect(calls).toHaveLength(1); // (the 409 answer is announced to the room; the card then reads what stands — via `answers`)
-  });
+    expect(calls).toHaveLength(1);
+    // (the answer that STANDS is announced to the room — every open copy, this one too, turns into «who sent it»)
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ conversationId: 'c1', messageId: 'm1', blockIndex: 2 });
+    expect(heard[0]!.answer).toMatchObject({ value: 'submitted', by: { name: '수민' } });
+    expect(heard[0]!.answer.values).toEqual(ANSWER.values);
+  }
 });

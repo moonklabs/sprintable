@@ -101,7 +101,7 @@ _FIELD_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # (a moment ALWAYS carries its offset: «Z» or ±HH:MM — a clock time without one is read differently by whoever reads it)
-_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$")
+_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|\+\d{2}:\d{2}|-(?!00:00)\d{2}:\d{2})$")
 
 
 class InvalidBlocksError(ValueError):
@@ -415,14 +415,12 @@ def validate_form_values(block: dict[str, Any], values: Any) -> dict[str, Any]:
         fid, kind = f["id"], f["kind"]
         v = values.get(fid)
         if kind == "text":
-            if v is None or v == "":
+            if v is None or v == "" or (isinstance(v, str) and not v.strip()):
                 if f.get("required"):
                     raise FormValuesError(fid, "is required")
                 continue
             if not isinstance(v, str):
                 raise FormValuesError(fid, "must be a string")
-            if f.get("required") and not v.strip():
-                raise FormValuesError(fid, "is required")
             if len(v) > f["max_length"]:
                 raise FormValuesError(fid, f"is longer than {f['max_length']} characters")
             out[fid] = v
