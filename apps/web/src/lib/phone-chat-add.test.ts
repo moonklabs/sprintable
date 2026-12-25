@@ -83,6 +83,20 @@ describe('chat add — the page carries the ask and the answer (story 5227 · go
     expect(types(w)).toEqual(['chat_add.ask', 'chat_add.end']);
   });
 
+  it('a POST that never comes back ends by its own limit: a failure, the shell key dropped, no look — and the screen leaving meanwhile does not wait for it', async () => {
+    for (const leave of [false, true]) {
+      const ctl = new AbortController();
+      const w = world({});
+      w.deps.limits = { postMs: 30 };
+      w.deps.fetch = (url, init) => { w.requests.push({ method: init?.method ?? 'GET', url, signal: init?.signal }); return new Promise<Response>((_res, rej) => { init?.signal?.addEventListener('abort', () => rej(new Error('aborted'))); }); };
+      if (leave) setTimeout(() => ctl.abort(), 5);
+      const out = await runChatAdd(SETUP, w.deps, ctl.signal);
+      expect(out).toEqual({ kind: leave ? 'cancelled' : 'failed' });
+      expect(types(w)).toEqual(['chat_add.ask', 'chat_add.end']);
+      expect(w.requests.map((r) => r.method)).toEqual(['POST']); // no look, and no id to delete
+    }
+  });
+
   it('every look carries the screen\'s signal (an abort ends a request in flight); the DELETE does not (it runs after the abort)', async () => {
     const ctl = new AbortController();
     const w = world({ gets: [json(200, { state: 'delivered', code: null, envelope: null }), json(200, { state: 'done', code: null, envelope: ANSWER })] });

@@ -16,6 +16,8 @@ export const CHAT_ADD_WAIT_MS = 120_000;
 export const CHAT_ADD_POLL_MS = 2_000;
 /** a local call that must answer at once (`chat_add.status` · `chat_add.answer` · `chat_add.end`) — the ask is NOT boxed: the fingerprint window is the person's own time (the bridge's 5 minutes) */
 export const CHAT_ADD_CALL_MS = 10_000;
+/** the POST is not bound to the screen (its id is needed to delete a row it made) — so it has its own end: a post that has not come back in this time is a failure and nothing is held */
+export const CHAT_ADD_POST_MS = 15_000;
 
 export type ChatAddState = 'can_add' | 'has_chat' | 'no_pin' | 'not_supported';
 export type ChatAddOutcome =
@@ -37,7 +39,7 @@ export interface ChatAddDeps {
   /** the page's authenticated fetch by default */ fetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** waiting that ends at once when the signal does (timers by default) */ wait?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** the page's wall clock (Date.now by default) */ now?: () => number;
-  /** limits (the contract's own by default) */ limits?: { waitMs?: number; pollMs?: number };
+  /** limits (the contract's own by default) */ limits?: { waitMs?: number; pollMs?: number; postMs?: number };
   /** told once the ask is on the server and the page waits for the computer — until then the person is at the fingerprint window of the phone */ onPhase?: (phase: 'waiting') => void;
 }
 
@@ -84,7 +86,7 @@ const REFUSAL_OUTCOME: Record<string, ChatAddOutcome['kind']> = { chat_busy: 'bu
  */
 export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: AbortSignal): Promise<ChatAddOutcome> {
   const call = deps.phoneCall; const send = deps.fetch ?? fetchWithAuth; const wait = deps.wait ?? defaultWait; const now = deps.now ?? Date.now;
-  const waitMs = deps.limits?.waitMs ?? CHAT_ADD_WAIT_MS; const pollMs = deps.limits?.pollMs ?? CHAT_ADD_POLL_MS;
+  const postMs = deps.limits?.postMs ?? CHAT_ADD_POST_MS; const waitMs = deps.limits?.waitMs ?? CHAT_ADD_WAIT_MS; const pollMs = deps.limits?.pollMs ?? CHAT_ADD_POLL_MS;
   let pressKey: string | null = null; let handedOver = false;
   const endShell = async (): Promise<void> => { if (pressKey !== null && !handedOver) { handedOver = true; await callBoxed(call, 'chat_add.end', { setup_id: setupId, command_id: pressKey }, CHAT_ADD_CALL_MS); } };
   try {
@@ -100,8 +102,9 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
     if (signal.aborted) return { kind: 'cancelled' }; // the screen went while the fingerprint window was open: nothing was posted
 
     let serverId: string;
+    const postEnd = new AbortController(); const postTimer = setTimeout(() => postEnd.abort(), postMs);
     try {
-      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }) }) // (not bound to the screen: a post that already left must come back with its id so a row it made can be deleted);
+      const res = await send(`/api/desktop/computers/${setupId}/chat-add`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotency_key: pressKey, phone_key_id: asked.phone_key_id, envelope }), signal: postEnd.signal }) // (its own end, not the screen's: a post that already left must come back with its id so a row it made can be deleted);
       if (!res.ok) {
         if (res.status === 401) return { kind: 'signed_out' };
         if (res.status === 429) return { kind: 'busy' };
@@ -115,7 +118,7 @@ export async function runChatAdd(setupId: string, deps: ChatAddDeps, signal: Abo
       const made = (await res.json()) as { command_id?: unknown };
       if (typeof made.command_id !== 'string' || made.command_id === '') return { kind: 'failed' };
       serverId = made.command_id;
-    } catch { return { kind: signal.aborted ? 'cancelled' : 'failed' }; }
+    } catch { return { kind: signal.aborted ? 'cancelled' : 'failed' }; } finally { clearTimeout(postTimer); } // (a post that never came back has no id: a row it made ends by the server's own 120 s)
 
     if (!signal.aborted) { try { deps.onPhase?.('waiting'); } catch { /* the screen's own failure */ } } // (a screen that left while the post was out: no wait, the row just made goes in the cleanup below)
     const url = `/api/desktop/computers/${setupId}/chat-add/${serverId}`;
