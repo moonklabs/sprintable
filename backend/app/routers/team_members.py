@@ -193,7 +193,7 @@ def _get_repo(
 
 # story #2451 (§6 Phase3 A1): the roster list reads the replica (no create→self-read flow, changes slowly). story 5228 (AC2): the two READS of an agent (the list and one agent) also take a GATEWAY session (a second
 # computer) — their own repo factories, so every other route of this file keeps `get_verified_org_id` (a gateway session is refused there by default). A person / a key resolves its organization exactly as before.
-def _get_repo_read_or_gateway(
+def _get_repo_read(
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
 ) -> TeamMemberRepository:
@@ -266,7 +266,7 @@ async def list_team_members(
     is_active: bool | None = Query(default=True),
     include_inactive: bool = Query(default=False),
     user_id: uuid.UUID | None = Query(default=None),
-    repo: TeamMemberRepository = Depends(_get_repo_read_or_gateway),
+    repo: TeamMemberRepository = Depends(_get_repo_read),
     session: AsyncSession = Depends(get_read_db),
     org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
     auth: AuthContext = Depends(get_current_user_or_gateway),
@@ -613,9 +613,8 @@ async def get_team_member(
     if gateway_of(auth) is not None:
         bound = bound_project_of(auth)
         if bound is not None:
-            seat = (await session.execute(
-                select(TeamMember).where(TeamMember.id == id, TeamMember.org_id == org_id, TeamMember.type == "agent", TeamMember.project_id == bound).limit(1)
-            )).scalars().first()
+            # (the same read the list makes — the active agents that hold a seat in THE bound project — so the one agent can never be one the list would not tell)
+            seat = next((m for m in await repo.list(project_id=bound, type="agent", is_active=True) if m.id == id), None)
         else:
             seat = await repo.get(id) or await repo.get_projectless_agent(id)
         if seat is None or seat.type != "agent" or not seat.is_active:  # (the list tells the ACTIVE agents only: a switched-off one is the same 404 as no one)
