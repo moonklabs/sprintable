@@ -4,12 +4,13 @@ from collections.abc import Collection
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.dependencies.auth import AuthContext, get_current_user, get_verified_org_id
+from app.dependencies.auth import AuthContext, get_current_user, get_current_user_or_gateway, get_verified_org_id, get_verified_org_id_or_gateway
 from app.dependencies.database import get_db, get_read_db
 from app.dependencies.ownership import _is_org_admin, assert_agent_owner_mutable
 from app.models.member import AgentProjectProfile
@@ -23,6 +24,7 @@ from app.schemas.team_member import (
 from app.services.agent_onboarding_config import build_agent_mcp_config_bundle
 from app.services.avatar_upload import AvatarUploadError, confirm_upload, create_upload_url, delete_avatar
 from app.services.live_names import agent_joined_title
+from app.services.gateway_scope import bound_project_of, gateway_of, project_query_in_scope
 from app.services.member_resolver import UNNAMED_MEMBER_LABEL, assert_caller_is_member, is_caller_member
 from app.services.project_auth import has_project_access
 
@@ -189,14 +191,42 @@ def _get_repo(
     return TeamMemberRepository(session, org_id)
 
 
-# story #2451(§6 Phase3 A1): list_team_members 전용 — org roster 조회는 create→self-read
-# 흐름이 없고 느리게 변해 read replica. 다른 라우트가 공유하는 위 _get_repo(get_db)는 그대로
-# 둔다(그 라우트들은 이번 스코프 밖 — 최소 diff).
-def _get_repo_read(
+# story #2451 (§6 Phase3 A1): the roster list reads the replica (no create→self-read flow, changes slowly). story 5228 (AC2): the two READS of an agent (the list and one agent) also take a GATEWAY session (a second
+# computer) — their own repo factories, so every other route of this file keeps `get_verified_org_id` (a gateway session is refused there by default). A person / a key resolves its organization exactly as before.
+def _get_repo_read_or_gateway(
     session: AsyncSession = Depends(get_read_db),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
 ) -> TeamMemberRepository:
     return TeamMemberRepository(session, org_id)
+
+
+def _get_repo_or_gateway(
+    session: AsyncSession = Depends(get_db),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+) -> TeamMemberRepository:
+    return TeamMemberRepository(session, org_id)
+
+
+# story 5228 (AC2): what a gateway session is told about an AGENT — these ten cells and no other. The whole row of a person's own read carries the agent's config (webhook · MCP · hosts), who made it, the
+# computer it runs on, its run profile and the story it is on; a second computer has no use for those, and the settings and keys of an agent are not a thing it may read (allow table: the only `agents` line carried is the connection state).
+GATEWAY_AGENT_FIELDS = ("id", "name", "type", "avatar_url", "is_active", "color", "agent_role", "runtime_type", "verified", "presence_status")
+
+
+async def gateway_agent_rows(members: list, session: AsyncSession, org_id: uuid.UUID) -> list[dict]:
+    """the agents of `members` as a gateway session may read them: `GATEWAY_AGENT_FIELDS` only, built cell by cell (never a copy of the full row with cells taken away, so a cell that is added to the model later is not told)"""
+    from app.services import presence_online
+    from app.services.agent_verify import get_verified_map
+
+    online_map = await presence_online.get_online_map([m.id for m in members])
+    verified_map = await get_verified_map(session, [m.id for m in members], org_id=org_id)
+    rows: list[dict] = []
+    for m in members:
+        resp = _override_online(TeamMemberResponse.model_validate(m), online_map.get(str(m.id)))
+        rows.append({
+            "id": str(m.id), "name": resp.name, "type": "agent", "avatar_url": resp.avatar_url, "is_active": resp.is_active, "color": resp.color,
+            "agent_role": resp.agent_role, "runtime_type": resp.runtime_type, "verified": verified_map.get(m.id), "presence_status": resp.presence_status,
+        })
+    return rows
 
 
 # org-level 휴먼은 특정 프로젝트에 귀속되지 않는다(org_members SSOT 직접 해소). TeamMemberResponse.
@@ -236,11 +266,22 @@ async def list_team_members(
     is_active: bool | None = Query(default=True),
     include_inactive: bool = Query(default=False),
     user_id: uuid.UUID | None = Query(default=None),
-    repo: TeamMemberRepository = Depends(_get_repo_read),
+    repo: TeamMemberRepository = Depends(_get_repo_read_or_gateway),
     session: AsyncSession = Depends(get_read_db),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
-    auth: AuthContext = Depends(get_current_user),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> list[TeamMemberResponse]:
+    """story 5228 (AC2): a GATEWAY session (a second computer) is told the ACTIVE AGENTS of its binding and nothing else — whatever `type` it names (none · `human` · garbage), a person's row never comes out (the
+    server forces `agent`, it does not refuse: the answer is the same list). A binding of one project lists the agents that hold a seat in THAT project; a binding of the whole organization lists the
+    organization's agents as the person's own list does. Each entry is `GATEWAY_AGENT_FIELDS` only. A person's own session and a key take the unchanged path below."""
+    if gateway_of(auth) is not None:
+        project_query_in_scope(auth, project_id)
+        bound = bound_project_of(auth)
+        if bound is not None:
+            agents = await repo.list(project_id=bound, type="agent", is_active=True)
+        else:
+            agents = await repo.list(type="agent", is_active=True) + await repo.list_projectless_agents(is_active=True)
+        return JSONResponse(await gateway_agent_rows(agents, session, org_id))
     # S:166051f0 — org-level(project_id 없음): 휴먼 = org_members SSOT **직접** 해소
     # (team_members 뷰=members⋈project_access 비의존 → project_access.member_id NULL 인
     # grant-only/owner 휴먼도 포함, 곱연산 0). 에이전트는 기존 뷰(type=agent) 그대로.
@@ -562,10 +603,24 @@ async def create_team_member(
 @router.get("/{id}", response_model=TeamMemberResponse)
 async def get_team_member(
     id: uuid.UUID,
-    repo: TeamMemberRepository = Depends(_get_repo),
+    repo: TeamMemberRepository = Depends(_get_repo_or_gateway),
     session: AsyncSession = Depends(get_db),
-    org_id: uuid.UUID = Depends(get_verified_org_id),
+    org_id: uuid.UUID = Depends(get_verified_org_id_or_gateway),
+    auth: AuthContext = Depends(get_current_user_or_gateway),
 ) -> TeamMemberResponse:
+    """story 5228 (AC2): for a GATEWAY session only an AGENT of its binding opens (a person's row and an agent that holds no seat in the bound project are the same 404 as no one), and what comes out is
+    `GATEWAY_AGENT_FIELDS` only. A person's own session and a key take the unchanged path below."""
+    if gateway_of(auth) is not None:
+        bound = bound_project_of(auth)
+        if bound is not None:
+            seat = (await session.execute(
+                select(TeamMember).where(TeamMember.id == id, TeamMember.org_id == org_id, TeamMember.type == "agent", TeamMember.project_id == bound).limit(1)
+            )).scalars().first()
+        else:
+            seat = await repo.get(id) or await repo.get_projectless_agent(id)
+        if seat is None or seat.type != "agent":
+            raise HTTPException(status_code=404, detail="Team member not found")
+        return JSONResponse((await gateway_agent_rows([seat], session, org_id))[0])
     member = await repo.get(id) or await repo.get_projectless_agent(id)  # story 5057: the row of an agent that holds no project opens like any other
     if member is None:
         raise HTTPException(status_code=404, detail="Team member not found")
