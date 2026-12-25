@@ -29,7 +29,6 @@ class CreateMeetingInput(SprintableInput):
     date: str | None = None
     duration_min: int | None = None
     participants: list[dict] | None = None
-    created_by: str | None = None
 
 
 class UpdateMeetingInput(SprintableInput):
@@ -74,7 +73,7 @@ async def create_meeting(args: CreateMeetingInput) -> list[TextContent]:
     """미팅 생성."""
     try:
         body: dict = {"title": args.title, "project_id": client.require_project_id()}
-        for field in ("meeting_type", "date", "duration_min", "participants", "created_by"):
+        for field in ("meeting_type", "date", "duration_min", "participants"):
             val = getattr(args, field)
             if val is not None:
                 body[field] = val

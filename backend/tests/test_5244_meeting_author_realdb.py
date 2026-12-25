@@ -36,7 +36,7 @@ async def _seed(session):
     """one org · one project · a person (org owner) and ANOTHER person (the victim) · an agent of the project"""
     from sqlalchemy import text
 
-    org, project, user, om, victim_user, victim_om, agent = (uuid.uuid4() for _ in range(7))
+    org, project, user, om, victim_user, victim_om, agent, other_org, other_project = (uuid.uuid4() for _ in range(9))
     tag = uuid.uuid4().hex[:8]
     for sql, params in [
         ("INSERT INTO organizations (id,name,slug,plan) VALUES (:id,'O5244',:slug,'free')", {"id": org, "slug": f"o5244-{tag}"}),
@@ -47,6 +47,8 @@ async def _seed(session):
         ("INSERT INTO org_members (id,org_id,user_id,role) VALUES (:id,:org,:user,'owner')", {"id": om, "org": org, "user": user}),
         ("INSERT INTO org_members (id,org_id,user_id,role) VALUES (:id,:org,:user,'member')", {"id": victim_om, "org": org, "user": victim_user}),
         ("INSERT INTO projects (id,org_id,name,violation_level) VALUES (:id,:org,'P5244','none')", {"id": project, "org": org}),
+        ("INSERT INTO organizations (id,name,slug,plan) VALUES (:id,'O5244-other',:slug,'free')", {"id": other_org, "slug": f"o5244x-{tag}"}),
+        ("INSERT INTO projects (id,org_id,name,violation_level) VALUES (:id,:org,'P5244-other','none')", {"id": other_project, "org": other_org}),
         ("INSERT INTO members (id,org_id,user_id,type,name,is_active) VALUES (:id,:org,:user,'human','U',true)", {"id": om, "org": org, "user": user}),
         ("INSERT INTO members (id,org_id,user_id,type,name,is_active) VALUES (:id,:org,:user,'human','V',true)", {"id": victim_om, "org": org, "user": victim_user}),
         ("INSERT INTO members (id,org_id,type,name,is_active) VALUES (:id,:org,'agent','A5244',true)", {"id": agent, "org": org}),
@@ -54,7 +56,7 @@ async def _seed(session):
     ]:
         await session.execute(text(sql), params)
     await session.commit()
-    return {"org": org, "project": project, "user": user, "om": om, "victim": victim_om, "agent": agent}
+    return {"org": org, "project": project, "user": user, "om": om, "victim": victim_om, "agent": agent, "other_project": other_project}
 
 
 def _client(app):
@@ -151,11 +153,18 @@ async def test_an_agents_meeting_is_written_in_the_agents_own_name_even_with_ano
 
 @pytest.mark.anyio
 async def test_the_project_gate_stays_and_no_update_road_can_change_the_author():
+    """a GUARD of roads that are already closed (not red when the create fix is reverted): the project gate answers a real foreign project, and PATCH / PUT carry no author — pinned below by the update body itself having no `created_by` field."""
+    from app.schemas.meeting import MeetingUpdate
+
+    assert "created_by" not in MeetingUpdate.model_fields  # (red the day someone adds an author to the update body — then this test must be widened to the new rule)
+
     async def check(c, seeded, Session):
-        # (a) a project of nobody the caller can reach: refused, nothing stored
-        other_project = str(uuid.uuid4())
-        r = await c.post("/api/v2/meetings", json={"project_id": other_project, "title": "elsewhere", "created_by": str(seeded["victim"])})
+        # (a) a REAL project of another organisation (the caller has no access to it): refused, nothing stored
+        r = await c.post("/api/v2/meetings", json={"project_id": str(seeded["other_project"]), "title": "elsewhere", "created_by": str(seeded["victim"])})
         assert r.status_code in (403, 404), (r.status_code, r.text)
+        async with Session() as s:
+            from sqlalchemy import text
+            assert (await s.execute(text("SELECT count(*) FROM meetings WHERE project_id = :p"), {"p": seeded["other_project"]})).scalar_one() == 0
         # (b) PATCH and PUT carry no author: an extra `created_by` changes nothing
         mid = (await c.post("/api/v2/meetings", json={"project_id": str(seeded["project"]), "title": "mine"})).json()["id"]
         for verb in ("patch", "put"):
@@ -164,3 +173,14 @@ async def test_the_project_gate_stays_and_no_update_road_can_change_the_author()
             assert u.json()["created_by"] == str(seeded["om"]) and u.json()["title"] == f"edited by {verb}", u.text
             assert await _author(Session, mid) == seeded["om"]
     await _run(check)
+
+
+def test_the_mcp_create_tool_no_longer_offers_an_author_and_says_why():
+    """the server decides the author, so the tool does not advertise a `created_by` it would ignore: the old call is refused WITH the reason and what to do instead (story 4329's removed-argument hints)."""
+    from sprintable_mcp.removed_args import removed_arg_hints
+    from sprintable_mcp.tools.meetings import CreateMeetingInput
+
+    assert "created_by" not in CreateMeetingInput.model_fields
+    with pytest.raises(Exception):
+        CreateMeetingInput(title="t", created_by=str(uuid.uuid4()))
+    assert "created_by" in removed_arg_hints("sprintable_create_meeting", ["created_by"])
