@@ -1,7 +1,7 @@
 // story 5242 — the values of a `form` card: what is still missing · what goes to the server · a moment always carries its offset (read in THIS computer's time zone).
 import { describe, expect, it } from 'vitest';
 import type { FormField } from './block-types';
-import { displayOf, initialDraft, localMomentIso, localToday, problemsOf, timeKey, valuesOf } from './form-values';
+import { displayOf, initialDraft, localMomentIso, localToday, pickerBounds, problemsOf, timeKey, valuesOf } from './form-values';
 
 const SEOUL = 'Asia/Seoul';
 
@@ -49,6 +49,17 @@ describe('a day or a moment outside the stored min / max is said before the send
     expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '10:00' }, SEOUL)).toEqual({ d: 'range' });
     expect(problemsOf([f], { d: '2026-01-10', [timeKey('d')]: '12:00' }, SEOUL)).toEqual({});
     expect(problemsOf([dated('datetime', undefined, '2026-01-10T03:00:00Z')], { d: '2026-01-10', [timeKey('d')]: '12:01' }, SEOUL)).toEqual({ d: 'range' });
+  });
+});
+
+describe('the days the picker offers', () => {
+  it('⭐ a date field keeps its own days; a datetime field\'s instants are read as the VIEWER\'S day (20:00Z is already the next day in Seoul · still the same day in New York)', () => {
+    const f = { id: 'd', kind: 'date', label: 'd', mode: 'date', min: '2026-01-10', max: '2026-01-20' } as FormField & { kind: 'date' };
+    expect(pickerBounds(f, SEOUL)).toEqual({ min: '2026-01-10', max: '2026-01-20' });
+    const g = { id: 'd', kind: 'date', label: 'd', mode: 'datetime', min: '2026-01-10T20:00:00Z', max: '2026-01-20T20:00:00Z' } as FormField & { kind: 'date' };
+    expect(pickerBounds(g, SEOUL)).toEqual({ min: '2026-01-11', max: '2026-01-21' });
+    expect(pickerBounds(g, 'America/New_York')).toEqual({ min: '2026-01-10', max: '2026-01-20' });
+    expect(pickerBounds({ ...g, min: undefined, max: undefined }, SEOUL)).toEqual({ min: undefined, max: undefined });
   });
 });
 

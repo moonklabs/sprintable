@@ -6500,7 +6500,7 @@
     "blockFormNeedTime": "날짜와 시간을 둘 다 골라 주세요",
     "blockFormPickCount": "고르는 개수를 확인해 주세요",
     "blockFormOutOfRange": "고를 수 있는 날짜 · 시각의 범위를 벗어났어요",
-    "blockFormMissing": "채워야 보낼 수 있어요: {fields}",
+    "blockFormMissing": "확인해야 보낼 수 있어요: {fields}",
     "blockFormInvalid": "입력한 값이 맞지 않아요. 다시 확인해 주세요.",
     "blockFormMainAppOld": "보내지 못했어요. 본체 앱을 업데이트한 뒤 보낼 수 있어요.",
     "blockFormSentBy": "{name}님이 보냈어요",

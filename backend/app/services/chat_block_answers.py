@@ -60,7 +60,8 @@ def form_summary(block: dict[str, Any], values: dict[str, Any], locale: str) -> 
             shown = ", ".join(labels.get(x, x) for x in v)
         else:
             shown = str(v)
-        shown = shown.replace("[", "(").replace("]", ")")   # (a typed «[x](entity:…)» must not become a card in the room line — the whole text stays in `values`)
+        # (a typed «[x](entity:…)» must not become a card, nor «@name» a mention link, in the room line — the whole text stays in `values`)
+        shown = shown.replace("[", "(").replace("]", ")").replace("@", "@\u200b")
         parts.append(f"{cut(f['label'], 30)}: {cut(shown, MAX_LINE_VALUE)}")
     return cut(" · ".join(parts), MAX_LINE_TOTAL) if parts else "—"
 

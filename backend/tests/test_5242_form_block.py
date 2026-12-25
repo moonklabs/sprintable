@@ -230,7 +230,8 @@ def test_the_line_in_the_room_is_cut_short_and_the_whole_values_are_not_lost():
     assert len(form_summary(ten, {f"f{k}": "v" * 200 for k in range(10)}, "en")) <= MAX_LINE_TOTAL
     assert form_summary(b, {}, "en") == "—"
     typed = form_summary(b, {"n": "see [here](entity:story:7f1c1b9e-0000-4000-8000-000000000001) now"}, "en")
-    assert "](" not in typed and "[" not in typed and "entity:" in typed, typed   # (no card made from a typed token; the whole text stays in `values`)
+    assert "](" not in typed and "[" not in typed and "entity:" in typed, typed
+    assert "@alice" not in form_summary(b, {"n": "ping @alice now"}, "en") and "@" in form_summary(b, {"n": "ping @alice now"}, "en")   # (no mention link: the «@» is followed by a zero-width break)   # (no card made from a typed token; the whole text stays in `values`)
 
 
 # ── a form can never be a body the gateway refuses ──────────────────────────────────────────────────────────────────────────────────────────

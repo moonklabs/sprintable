@@ -6500,7 +6500,7 @@
     "blockFormNeedTime": "Pick both a date and a time",
     "blockFormPickCount": "Check how many you picked",
     "blockFormOutOfRange": "That date or time is outside the allowed range",
-    "blockFormMissing": "Fill these to send: {fields}",
+    "blockFormMissing": "Check these to send: {fields}",
     "blockFormInvalid": "A value does not fit. Check it again.",
     "blockFormMainAppOld": "Could not send it. Update the main computer's app, then send again.",
     "blockFormSentBy": "{name} sent it",

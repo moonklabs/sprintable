@@ -62,6 +62,12 @@ export function localMomentIso(day: string, time: string, timeZone: string): str
   }
 }
 
+/** the days the day picker offers: a date field's own bounds; a datetime field's bounds are INSTANTS, so they are read as the viewer's own day (a max of 20:00Z is already the next day in Seoul) */
+export function pickerBounds(f: Extract<FormField, { kind: 'date' }>, timeZone: string): { min?: string; max?: string } {
+  const day = (iso: string | undefined) => (iso === undefined ? undefined : f.mode === 'date' ? iso : dayKeyIn(iso, timeZone));
+  return { min: day(f.min), max: day(f.max) };
+}
+
 export function problemsOf(fields: FormField[], draft: Draft, timeZone: string): Record<string, Problem> {
   const out: Record<string, Problem> = {};
   for (const f of fields) {
@@ -79,6 +85,7 @@ export function problemsOf(fields: FormField[], draft: Draft, timeZone: string):
       } else {
         const iso = day ? localMomentIso(day, time, timeZone) : null;
         if (!iso) out[f.id] = 'time'; // (a day without its time, or a time without its day)
+        // (the server reads a stored bound to the microsecond and JavaScript to the millisecond: this check never says «fine» to what the server refuses by more than that — and the server stays the judge)
         else if ((f.min && Date.parse(iso) < Date.parse(f.min)) || (f.max && Date.parse(iso) > Date.parse(f.max))) out[f.id] = 'range';
       }
     } else if (f.kind === 'check') {

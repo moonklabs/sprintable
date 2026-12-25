@@ -68,7 +68,7 @@ describe('form card (story 5242)', () => {
   it('⭐ the button does not press until the required fields are filled, and says which are missing', async () => {
     await render();
     expect(submit().disabled).toBe(true);
-    expect(form()!.textContent).toContain('채워야 보낼 수 있어요: 날짜, 동의');
+    expect(form()!.textContent).toContain('확인해야 보낼 수 있어요: 날짜, 동의');
     stubFetch(() => ({ ok: true, status: 200, json: async () => ({ data: { answer: ANSWER } }) }));
     await act(async () => { form()!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     expect(calls).toHaveLength(0); // (even a submit event sends nothing while something is missing)

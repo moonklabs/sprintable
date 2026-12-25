@@ -14,7 +14,7 @@ import { runtimeTimeZone } from '@/lib/viewer-time-zone';
 import { useViewerTimeZone } from '@/components/viewer-time-zone';
 import { usePress } from './answer-blocks';
 import type { FormBlock, FormField } from './block-types';
-import { displayOf, initialDraft, localToday, problemsOf, timeKey, valuesOf, type Draft, type Problem } from './form-values';
+import { displayOf, initialDraft, localToday, pickerBounds, problemsOf, timeKey, valuesOf, type Draft, type Problem } from './form-values';
 
 /**
  * story 5242 — a `form` block: the fields an agent asked for, in the message's one card, sent ONCE. The send goes through the same press road as a button (`usePress`: one at a time · the server keeps the first ·
@@ -87,8 +87,8 @@ export function FormAnswerBlock({ block, conversationId, messageId, answers }: {
                       value={typeof v === 'string' && v ? v : null}
                       onChange={(iso) => set(f.id, iso)}
                       today={today}
-                      min={f.mode === 'date' ? f.min : f.min?.slice(0, 10)}
-                      max={f.mode === 'date' ? f.max : f.max?.slice(0, 10)}
+                      min={pickerBounds(f, timeZone).min}
+                      max={pickerBounds(f, timeZone).max}
                       locale={locale}
                       labels={{ date: f.label, placeholder: t('blockFormPickDate'), previousMonth: t('blockFormPrevMonth'), nextMonth: t('blockFormNextMonth') }}
                       disabled={busy}
