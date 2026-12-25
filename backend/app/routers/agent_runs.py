@@ -453,6 +453,9 @@ async def update_agent_run(
     )
     if run is None:
         raise HTTPException(status_code=404, detail="Agent run not found")
+    # harness P1 — a reported token count (or a still-open run past its time cap) stops here.
+    from app.services.run_caps import enforce_run_cap
+    await enforce_run_cap(repo.session, run)
     if _old_lengths:
         _length_changes = {}
         for _f, _before_len in _old_lengths.items():
