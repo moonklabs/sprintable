@@ -40,11 +40,12 @@ function saver() {
   return { begin: vi.fn(async () => undefined), piece: vi.fn(async () => undefined), finish: vi.fn(async () => ({ ok: true as const, openable: true })), abort: vi.fn(async () => undefined), open: vi.fn(async () => true), reveal: vi.fn(async () => undefined) } satisfies Saver;
 }
 /** the main computer: the small picture's sign question answers `signStatus`; a `?piece=0` answers the original (one piece) */
-function mainComputer(signStatus: number) {
+function mainComputer(signStatus: number, o: { older?: boolean } = {}) {
   const asked: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input); asked.push(url);
     if (url.includes('/api/attachments/sign')) return new Response(JSON.stringify({ data: { url: 'blob:small-1' } }), { status: signStatus });
+    if (url.includes('?piece=') && o.older) return new Response(JSON.stringify({ kind: 'image', content_type: 'image/jpeg', data_base64: btoa('x') }), { status: 200 }); // (an older main computer: no `piece` in its answer)
     if (url.includes('?piece=')) {
       const data = btoa('x'.repeat(SIZE));
       return new Response(JSON.stringify({ kind: 'piece', name: 'IMG_0001.jpg', content_type: 'image/jpeg', size: SIZE, n: 0, of: Math.max(1, Math.ceil(SIZE / PIECE_BYTES)), sum: SUM, data_base64: data }), { status: 200 });
@@ -143,6 +144,16 @@ describe('the large view (ImageLightbox)', () => {
     expect(document.body.textContent).not.toContain('첨부는 본체 컴퓨터에서 볼 수 있어요.');
     await press(labelled(/^받기 · IMG_0001\.jpg$/)[0]);
     expect(s.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('⭐an OLDER main computer (no `piece` in its answer): after the press the «다운로드» is gone — it would do nothing — and the card / sentence say where the photo is', async () => {
+    const asked = mainComputer(200, { older: true }); const s = saver();
+    await open({ chatOnly: true, saver: s });
+    await press(labelled(/^다운로드$/)[0]);
+    expect(asked.some((u) => u.includes('?piece=0'))).toBe(true);
+    expect(labelled(/^다운로드$/).length).toBe(0);
+    expect(s.begin).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(WORDS);
   });
 
   it('the web\'s large view keeps its own «다운로드» (browser save) and has no receive card', async () => {

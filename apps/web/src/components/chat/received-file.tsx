@@ -33,7 +33,7 @@ function sizeText(bytes: number | undefined, locale: string): string | null {
 /** story 5254 — a press elsewhere on the screen (the large view's «download») starts the very same receive: it does nothing while one is under way or done, and starts again after a failure */
 export interface ReceivedFileHandle { receive: () => void }
 
-export function ReceivedFile({ conversationId, messageId, index, name, size, locale, ref }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string; ref?: Ref<ReceivedFileHandle> }) {
+export function ReceivedFile({ conversationId, messageId, index, name, size, locale, ref, onUnavailable }: { conversationId: string; messageId: string; index: number; name: string; size?: number; locale: string; ref?: Ref<ReceivedFileHandle>; /** called once the main computer says it cannot give this file here (an older one): a button elsewhere that pressed this receive must go, it would do nothing */ onUnavailable?: () => void }) {
   const t = useTranslations('chats');
   const saver = useFileSaver();
   // the words of the phone differ on purpose (contract «the words of the buttons»): its «open» hands the file to the system's list of apps, and its second button opens the system's «where to save» window — not a folder
@@ -61,7 +61,8 @@ export function ReceivedFile({ conversationId, messageId, index, name, size, loc
     });
     if (ctl.signal.aborted) return;
     if (r.ok) setState({ at: 'ready', id: r.id, openable: r.openable, opened: null });
-    else setState(r.why === 'not_available' ? { at: 'elsewhere' } : { at: 'failed', why: r.why });
+    else if (r.why === 'not_available') { setState({ at: 'elsewhere' }); onUnavailable?.(); }
+    else setState({ at: 'failed', why: r.why });
   });
 
   useImperativeHandle(ref, () => ({ receive: () => { if (saver !== null && (state.at === 'idle' || state.at === 'failed')) void receive(); } }));

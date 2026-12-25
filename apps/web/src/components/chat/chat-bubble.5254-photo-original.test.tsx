@@ -87,6 +87,17 @@ describe('a message with two photos on a second computer (ChatBubble)', () => {
     expect(s.finish).toHaveBeenCalledTimes(1);
   });
 
+  it('⭐right-click on a photo: the menu has «이미지 복사» only — the browser «이미지 저장…» is refused by this window, the «받기» card is the save (with a saver or without)', async () => {
+    for (const s of [saver(), null]) {
+      mainComputer();
+      await show(s);
+      const frame = document.querySelector('button[data-attachment-image]') as HTMLElement;
+      await act(async () => { frame.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })); });
+      expect([...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent?.trim()).filter((t) => /이미지/.test(t ?? ''))).toEqual(['이미지 복사']);
+      act(() => root.unmount()); root = createRoot(container); document.body.innerHTML = ''; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    }
+  });
+
   it('⭐no saver (the phone today): the pictures, no «받기», and the large view has no «다운로드»', async () => {
     mainComputer();
     await show(null);

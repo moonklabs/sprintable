@@ -1265,7 +1265,10 @@ export function ChatBubble(given: ChatBubbleProps) {
 
       {/* AC1/AC2: 컨텍스트 메뉴 */}
       {contextMenu && (() => {
-        const menu = (imageActions?: { onCopyImage: () => void; onSaveImage: () => void }) => (
+        const menu = (given?: { onCopyImage: () => void; onSaveImage: () => void }) => {
+          // story 5254: on the second computer the browser's own «save image» is refused by the window — the picture's «받기» card under it is the save; the menu keeps only «copy»
+          const imageActions = given && chatOnly ? { onCopyImage: given.onCopyImage } : given;
+          return (
           <MessageContextMenu
             x={contextMenu.x}
             y={contextMenu.y}
@@ -1281,7 +1284,8 @@ export function ChatBubble(given: ChatBubbleProps) {
             onBlock={onBlockUser}
             imageActions={imageActions}
           />
-        );
+          );
+        };
         const image = contextMenu.image;
         // story 5073 — the picture's actions (and the toast hook they need) exist only while the menu of a picture is open
         return image ? <ImageActionsHost image={image} scope={{ conversationId: attachmentConversationId }}>{(actions) => menu(actions)}</ImageActionsHost> : menu();

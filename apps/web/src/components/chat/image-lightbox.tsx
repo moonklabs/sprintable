@@ -69,6 +69,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
   const chatOnly = useChatOnlyScreen(); // story 5215: on the second computer the picture is a small one — it says so, and there is no original to open
   const saver = useFileSaver(); // story 5254: where the app can save a file, the original is received by the same path as any other file
   const receiveRef = useRef<ReceivedFileHandle | null>(null);
+  const [unavailable, setUnavailable] = useState<string | null>(null); // (`messageId:index` the main computer could not give — an older one: the card says so, and nothing is left that presses a receive that does nothing)
   const [index, setIndex] = useState(startIndex);
   const [signState, setSignState] = useState<SignState>('fetching');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
   const ownSignedUrl = current && signedFor === current.storedUrl ? signedUrl : null;
   const hasMultiple = items.length > 1;
   const isVideo = current?.kind === 'video';
-  const original = chatOnly && saver !== null && !isVideo && current?.receive ? current.receive : null; // (the browser's own save is refused by the second computer's window: there the person is given the receive, or no button)
+  const original = chatOnly && saver !== null && !isVideo && current?.receive && unavailable !== `${current.receive.messageId}:${current.receive.index}` ? current.receive : null; // (the browser's own save is refused by the second computer's window: there the person is given the receive, or no button)
 
   // AC4 — history: 열 때 1회 push, 실제 뒤로가기만 가로채 닫는다(위 상단 주석 근거).
   const pushedRef = useRef(false);
@@ -363,7 +364,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
           {original && current && (
             // story 5254 — the original is received here, the same way as a file: the card below is the receive's own (progress · «열기» · «폴더에서 보기» · its failure lines), and the «download» above presses its «받기»
             <div className="mx-auto mb-4 w-full max-w-sm flex-shrink-0 rounded-ds-bubble bg-background px-1 py-1 text-foreground">
-              <ReceivedFile key={`${original.messageId}:${original.index}`} ref={receiveRef} conversationId={conversationId ?? ''} messageId={original.messageId} index={original.index} name={current.alt} size={original.size} locale={locale} />
+              <ReceivedFile key={`${original.messageId}:${original.index}`} ref={receiveRef} onUnavailable={() => setUnavailable(`${original.messageId}:${original.index}`)} conversationId={conversationId ?? ''} messageId={original.messageId} index={original.index} name={current.alt} size={original.size} locale={locale} />
             </div>
           )}
           {pictureMenu && current && ownSignedUrl && (
