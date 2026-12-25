@@ -1068,3 +1068,32 @@ async def trigger_gate_creation_for_late_participation(
                 "story=%s pr=%s: 참여등록 후 게이트 생성 재시도 실패(best-effort, 다른 PR·참여 등록 자체엔 무영향)",
                 story_id, link.pr_number, exc_info=True,
             )
+
+
+def merge_cross_review_facts(existing: dict | None, evidence: dict) -> dict:
+    """Put a cross-runtime review on the merge gate's neutral facts. Other keys stay."""
+    facts = dict(existing or {})
+    facts["cross_review"] = evidence
+    return facts
+
+
+async def record_cross_review_evidence(
+    session: AsyncSession,
+    org_id: uuid.UUID,
+    story_id: uuid.UUID,
+    evidence: dict,
+) -> bool:
+    """Attach ``evidence`` to the story's latest merge gate. False when there is no gate yet."""
+    gate = (await session.execute(
+        select(Gate).where(
+            Gate.org_id == org_id,
+            Gate.work_item_id == story_id,
+            Gate.work_item_type == "story",
+            Gate.gate_type == MERGE_GATE_TYPE,
+        ).order_by(Gate.created_at.desc(), Gate.id.desc()).limit(1)
+    )).scalar_one_or_none()
+    if gate is None:
+        return False
+    gate.neutral_facts = merge_cross_review_facts(gate.neutral_facts, evidence)
+    await session.flush()
+    return True

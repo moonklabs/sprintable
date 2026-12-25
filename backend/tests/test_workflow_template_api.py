@@ -253,3 +253,68 @@ async def test_apply_template_overwrite_deletes_existing():
 
     assert result.ok is True
     assert result.rules_deleted == 1
+
+
+@pytest.mark.asyncio
+async def test_two_step_rejects_same_coding_runtime():
+    """claude-code cannot review claude-code."""
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.routers.workflow_templates import apply_template
+
+    db = _mock_db()
+    tmpl = _make_template()
+    maker, reviewer = uuid.uuid4(), uuid.uuid4()
+    agents_result = MagicMock()
+    agents_result.all.return_value = [
+        SimpleNamespace(id=maker, name="Claude", role="dev", runtime_type="claude-code"),
+        SimpleNamespace(id=reviewer, name="Also Claude", role="dev", runtime_type="claude-code"),
+    ]
+    db.execute = AsyncMock(return_value=agents_result)
+    body = ApplyTemplateRequest(
+        project_id=uuid.uuid4(),
+        role_mapping={"step_1": str(maker), "step_2": str(reviewer)},
+    )
+    with patch("app.routers.workflow_templates.WorkflowTemplateRepository") as MockRepo, \
+         patch("app.services.project_auth.has_project_access", new=AsyncMock(return_value=True)):
+        instance = AsyncMock()
+        instance.get_by_slug = AsyncMock(return_value=tmpl)
+        MockRepo.return_value = instance
+        with pytest.raises(HTTPException) as exc:
+            await apply_template(
+                slug="two-step", body=body, db=db,
+                auth=MagicMock(user_id=str(uuid.uuid4())), org_id=uuid.uuid4(),
+            )
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "cross_runtime_required"
+
+
+@pytest.mark.asyncio
+async def test_two_step_accepts_claude_author_and_codex_reviewer():
+    from types import SimpleNamespace
+    from app.routers.workflow_templates import apply_template
+
+    db = _mock_db()
+    tmpl = _make_template()
+    maker, reviewer = uuid.uuid4(), uuid.uuid4()
+    agents_result = MagicMock()
+    agents_result.all.return_value = [
+        SimpleNamespace(id=maker, name="Claude", role="dev", runtime_type="claude-code"),
+        SimpleNamespace(id=reviewer, name="Codex", role="dev", runtime_type="codex"),
+    ]
+    db.execute = AsyncMock(return_value=agents_result)
+    body = ApplyTemplateRequest(
+        project_id=uuid.uuid4(),
+        role_mapping={"step_1": str(maker), "step_2": str(reviewer)},
+    )
+    with patch("app.routers.workflow_templates.WorkflowTemplateRepository") as MockRepo, \
+         patch("app.services.project_auth.has_project_access", new=AsyncMock(return_value=True)):
+        instance = AsyncMock()
+        instance.get_by_slug = AsyncMock(return_value=tmpl)
+        MockRepo.return_value = instance
+        result = await apply_template(
+            slug="two-step", body=body, db=db,
+            auth=MagicMock(user_id=str(uuid.uuid4())), org_id=uuid.uuid4(),
+        )
+    assert result.ok is True
+    assert result.rules_created == 2
