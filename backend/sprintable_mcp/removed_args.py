@@ -17,6 +17,9 @@ REMOVED_ARGS: dict[str, dict[str, str]] = {
     "sprintable_add_retro_item": {
         "author_id": "작성자는 부른 에이전트 자신으로 서버가 정해요. author_id를 빼고 다시 부르세요.",
     },
+    "sprintable_create_meeting": {
+        "created_by": "회의 작성자는 부른 에이전트 자신으로 서버가 정해요(남의 이름으로 만들 수 없음 · story 5244). created_by를 빼고 다시 부르세요.",
+    },
     "sprintable_send_chat_message": {
         "message_type": _CHAT_METADATA,
         "review_type": _CHAT_METADATA,
