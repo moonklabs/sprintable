@@ -1,5 +1,5 @@
 import { handleApiError } from '@/lib/api-error';
-import { apiSuccess, ApiErrors } from '@/lib/api-response';
+import { apiSuccessNoStore, ApiErrors } from '@/lib/api-response';
 import { proxyToFastapi } from '@/lib/fastapi-proxy';
 
 /**
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     });
     const res = await proxyToFastapi(proxied, '/api/v2/agents');
     if (!res.ok) return res;
-    return apiSuccess(await res.json());
+    return apiSuccessNoStore(await res.json());   // story 5236: the new agent's key plaintext is in this answer — never cached
   } catch (err: unknown) {
     return handleApiError(err);
   }
