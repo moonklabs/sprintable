@@ -108,7 +108,7 @@ async def host_run_agent_ids(db: AsyncSession, agent_ids: set[uuid.UUID]) -> set
     return {a for a, all_host in (await db.execute(stmt)).all() if all_host is True}
 
 
-async def with_host_run(db: AsyncSession, items: list[dict]) -> list[dict]:
+async def with_host_run(db: AsyncSession, items: list[dict], conversation_id: uuid.UUID | str | None = None) -> list[dict]:
     """story 5046 (C13): the working list (`chat_presence.list_working` rows: member_id · state · …) with `host_run` per agent — ONE answer for GET /working and for the SSE `conversation.working` event, so the web draws the
     «지금 끼어들기 / 끝나고 이어서» choice from the value it was handed and never merges two sources. A failed read answers «not host-run» for everyone (the choice is simply not drawn) — it never costs the list. Display only (see
     `host_run_agent_ids`)."""
@@ -119,5 +119,9 @@ async def with_host_run(db: AsyncSession, items: list[dict]) -> list[dict]:
         host = {str(a) for a in await host_run_agent_ids(db, {uuid.UUID(str(e["member_id"])) for e in items})}
     except Exception:
         logging.getLogger(__name__).warning("host_run read failed — answered as not host-run", exc_info=True)
-    return [{**e, "host_run": str(e["member_id"]) in host} for e in items]
+    out = [{**e, "host_run": str(e["member_id"]) in host} for e in items]
+    # story 5245: a host-run agent's line follows its computer's session, and carries what it does now — in the rooms that started its turn only (`session_doing`)
+    from app.services import session_doing
+
+    return await session_doing.apply(db, out, conversation_id, host)
 

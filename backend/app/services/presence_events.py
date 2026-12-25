@@ -84,7 +84,7 @@ async def emit_conversation_working(org_id, conversation_id) -> None:
                 session, uuid.UUID(str(conversation_id)), uuid.UUID(str(org_id)),
             )}
             # story 5046 (C13): the list carries `host_run` per agent (the same answer GET /working gives) — the web draws its choice from the value it is handed
-            working = await with_host_run(session, working_now)
+            working = await with_host_run(session, working_now, conversation_id)
 
         await push_to_org_members(
             str(org_id),

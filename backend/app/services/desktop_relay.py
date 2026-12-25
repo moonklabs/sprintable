@@ -36,6 +36,7 @@ from app.models.desktop_relay import (
     DesktopCommand,
     DesktopDeviceToken,
     DesktopSession,
+    SESSION_DOING_WORDS,
     SESSION_LIMIT_STATES,
     SESSION_WIDENED_MODES,
 )
@@ -382,6 +383,22 @@ WidenedMode = Literal["plan", "default", "acceptEdits", "auto", "dontAsk", "bypa
 WIDENED_MAX_AHEAD = timedelta(minutes=5)
 
 
+# story 5245: the states a «doing» word may ride on (the agent is at work or asks for an answer) — and the states in which a turn is still going (a line of a room stays while one of these stands)
+DOING_STATES = ("working", "waiting_input")
+TURN_ACTIVE_STATES = ("starting", "working", "waiting_permission", "waiting_input", "waiting_system")
+DOING_ROOMS_MAX = 8
+
+
+class SessionDoing(BaseModel):
+    """story 5245 (PO 12-25): what the agent does RIGHT NOW, for the rooms whose message started its turn. `word` is one closed word the app chose from the KIND of tool / item (never a tool name — MCP
+    names included — an argument, a file or a text); `rooms` are the conversation ids that may see it (the server keeps only those this agent takes part in). Absent = nothing said; a report without it clears it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    word: Literal[SESSION_DOING_WORDS]  # type: ignore[valid-type]
+    rooms: list[uuid.UUID] = Field(min_length=1, max_length=DOING_ROOMS_MAX)
+
+
 class SessionRestartStopped(BaseModel):
     """story 4863: «this ended session's agent was not started again» — said by the daemon (which outlives the app) on the `stopped` report of a session the OUTSIDE ended, once the app's
     restart waits plus a margin have gone and no session of the agent stands. `also` = the OTHER agents (ids) that stand in the same state at that moment — counted for «{agent} and N more»,
@@ -416,6 +433,8 @@ class SessionReport(BaseModel):
     work_hold: SessionWorkHold | None = None
     # story 4863: with `stopped` only — the session was ended from outside and nothing started the agent again (the people who hold the computer are told once, `desktop_restart_notice`)
     restart_stopped: SessionRestartStopped | None = None
+    # story 5245: what it does now, for the rooms that started the turn — with `working` · `waiting_input` only; each report sets it (a report without it clears it)
+    doing: SessionDoing | None = None
     # story #4641: a widening a person made at the terminal — the three together or none; the daemon decides the order (from ≠ to only)
     permission_widened_at: OffsetDatetime | None = None
     permission_widened_from: WidenedMode | None = None
@@ -432,6 +451,8 @@ class SessionReport(BaseModel):
             raise ValueError("system is carried with waiting_system only")
         if self.restart_stopped is not None and self.state != "stopped":
             raise ValueError("restart_stopped is carried with stopped only")
+        if self.doing is not None and self.state not in DOING_STATES:
+            raise ValueError("doing is carried with working · waiting_input only")
         widened = (self.permission_widened_at, self.permission_widened_from, self.permission_widened_to)
         if any(v is not None for v in widened) and not all(v is not None for v in widened):
             raise ValueError("permission widening: the at, from and to come together or not at all")
@@ -554,6 +575,46 @@ def _set_first_screen(row: DesktopSession, first_screen: SessionFirstScreen | No
 def _set_work_hold(row: DesktopSession, work_hold: SessionWorkHold | None, state: str) -> None:
     """story #4779: the row's work hold is the report's — a report without it clears it (the hold is gone). A session that has ended holds nothing."""
     row.work_hold_why = work_hold.why if work_hold and state != "stopped" else None
+
+
+async def _rooms_the_agent_is_in(db: AsyncSession, setup: DesktopSetup, agent_id: uuid.UUID, rooms: list[uuid.UUID]) -> list[str]:
+    """story 5245 (PO 12-25 ②): of the rooms a report names, only those of THIS organization in which the agent is a participant (the same order, each once). A room the agent is not in — or one that is not
+    this organization's — is dropped without a word (a stale room never costs the whole state report), so the word can never be shown in a room it has no business in."""
+    from app.models.conversation import Conversation, ConversationParticipant
+
+    wanted = list(dict.fromkeys(rooms))
+    if not wanted:
+        return []
+    ok = {str(r) for r in (await db.execute(
+        select(ConversationParticipant.conversation_id)
+        .join(Conversation, Conversation.id == ConversationParticipant.conversation_id)
+        .where(
+            ConversationParticipant.member_id == agent_id,
+            ConversationParticipant.conversation_id.in_(wanted),
+            Conversation.org_id == setup.org_id,
+        )
+    )).scalars().all()}
+    return [str(r) for r in wanted if str(r) in ok]
+
+
+async def _set_doing(db: AsyncSession, setup: DesktopSetup, row: DesktopSession, doing: SessionDoing | None, state: str) -> set[str]:
+    """story 5245: the row's doing word and its rooms are the report's — overwritten, never kept as a history; a report without it (or a state that carries none) clears both. Returns the rooms whose
+    «who is working, and at what» line may have changed (the old rooms and the new) — the caller tells them after the commit. A turn that ended (a state outside TURN_ACTIVE_STATES) also touches the old rooms:
+    the lines of a computer's agent follow its session (`session_doing.follow_session`)."""
+    old_word, old_rooms = row.doing_word, list(row.doing_rooms or [])
+    rooms = await _rooms_the_agent_is_in(db, setup, row.agent_member_id, doing.rooms) if doing is not None and state in DOING_STATES else []
+    row.doing_word, row.doing_rooms = (doing.word, rooms) if rooms else (None, None)  # (doing is not None whenever rooms is not empty)
+    changed = (row.doing_word, row.doing_rooms or []) != (old_word, old_rooms)
+    return set(old_rooms) | set(rooms) if changed or state not in TURN_ACTIVE_STATES else set()
+
+
+def _tell_rooms(db: AsyncSession, setup: DesktopSetup, rooms: set[str]) -> None:
+    """story 5245: after the commit, each room's participants get the room's working list again (`conversation.working` — the participant-scoped event; the word rides on THAT and on GET /working,
+    never on `desktop.session_changed`, which goes to everyone who has a DM with the agent and carries nothing of the session)."""
+    from app.services.presence_events import announce_working_after_commit
+
+    for room in sorted(rooms):
+        announce_working_after_commit(db, setup.org_id, room)
 
 
 def work_hold_view(row: DesktopSession) -> dict | None:
@@ -730,10 +791,13 @@ async def record_session_state(db: AsyncSession, setup: DesktopSetup, session_ke
     _set_system(row, report)  # story #4599
     _set_first_screen(row, report.first_screen, report.state)  # story #4763
     _set_work_hold(row, report.work_hold, report.state)  # story #4779
+    row.state_received_at = now  # story 5245: the server's own clock at this state
+    rooms_to_tell = await _set_doing(db, setup, row, report.doing, report.state)  # story 5245
     _set_widened(row, report, _now(), was_stopped=was_stopped)  # story #4641
     row.instruct_now = report.instruct_now  # story #4534: each report sets it — a report without it clears it (Kadir 06:31Z (c))
     await touch_device(db, setup.id)
     await db.flush()
+    _tell_rooms(db, setup, rooms_to_tell)  # story 5245: after the commit
     from app.services.desktop_commands import on_session_reported  # story #4534 — a [지금 지시]'s turn end
     from app.services.desktop_limit_notice import after_report  # story #4685 — the person who connected the computer is told
 
@@ -788,6 +852,7 @@ async def replace_sessions(db: AsyncSession, setup: DesktopSetup, snapshot: Sess
     kept = set((await db.execute(select(DesktopSession.id).where(DesktopSession.setup_id == setup.id))).scalars().all())
     existing = {k: r for k, r in existing.items() if r.id in kept}  # an ended row _make_room dropped is not written again
     limit_moves: list[tuple[DesktopSession, bool]] = []  # story #4685: (row, was it limited before this snapshot) — the notice reads the move
+    rooms_to_tell: set[str] = set()  # story 5245: the rooms whose working line may have changed with this snapshot
     for s in snapshot.sessions:
         row = existing.pop(s.session_key, None)
         if row is None:
@@ -805,6 +870,8 @@ async def replace_sessions(db: AsyncSession, setup: DesktopSetup, snapshot: Sess
         _set_system(row, s)  # story #4599
         _set_first_screen(row, s.first_screen, s.state)  # story #4763
         _set_work_hold(row, s.work_hold, s.state)  # story #4779
+        row.state_received_at = now  # story 5245
+        rooms_to_tell |= await _set_doing(db, setup, row, s.doing, s.state)  # story 5245
         _set_widened(row, s, now, was_stopped=was_stopped)  # story #4641
         row.instruct_now = s.instruct_now
     for row in existing.values():
@@ -818,6 +885,8 @@ async def replace_sessions(db: AsyncSession, setup: DesktopSetup, snapshot: Sess
             row.system_folder = None  # story #4599: a dropped session holds no window
             row.first_screen_ask = None  # story #4763: a dropped session asks nothing
             row.work_hold_why = None  # story #4779: a dropped session holds no work
+            rooms_to_tell |= set(row.doing_rooms or [])  # story 5245: a dropped session does nothing — its lines follow
+            row.doing_word, row.doing_rooms, row.state_received_at = None, None, now
             row.instruct_now = None
     await touch_device(db, setup.id)
     await db.flush()
@@ -831,6 +900,7 @@ async def replace_sessions(db: AsyncSession, setup: DesktopSetup, snapshot: Sess
 
     for row, was_limited in limit_moves:
         await after_report(db, setup, row, was_limited=was_limited)
+    _tell_rooms(db, setup, rooms_to_tell)  # story 5245: after the commit
     return len(snapshot.sessions)
 
 
