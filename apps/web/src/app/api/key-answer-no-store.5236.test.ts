@@ -23,6 +23,7 @@ import { POST as agentKeysPlural } from './agents/[id]/api-keys/route';
 import { POST as recruit } from './agents/[id]/recruit/route';
 import { POST as rotate } from './api-keys/rotate/route';
 import { POST as memberKey } from './team-members/[id]/api-key/route';
+import { POST as memberCreate } from './team-members/route';
 
 const params = { params: Promise.resolve({ id: '11111111-1111-1111-1111-111111111111' }) };
 const req = () => new Request('http://localhost/api/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'a', scope_mode: 'org' }) });
@@ -35,6 +36,7 @@ const LINES: Array<[string, () => Promise<Response>, number]> = [
   ['POST /api/team-members/{id}/api-key', () => memberKey(req(), params), 200],
   ['POST /api/agents', () => agentsCreate(req()), 200],
   ['POST /api/agents/{id}/recruit', () => recruit(req(), params), 200],
+  ['POST /api/team-members (an agent)', () => memberCreate(new Request('http://localhost/api/team-members', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'agent', name: 'a', project_id: '22222222-2222-2222-2222-222222222222', org_id: '33333333-3333-3333-3333-333333333333' }) })), 200],
 ];
 
 describe('the answer that holds a new key is never cached (story 5236)', () => {
