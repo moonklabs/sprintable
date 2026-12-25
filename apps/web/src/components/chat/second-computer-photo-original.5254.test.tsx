@@ -123,8 +123,30 @@ describe('the large view (ImageLightbox)', () => {
     await press(labelled(/^다운로드$/)[0]);
     expect(asked.filter((u) => u.includes('?piece=')).length).toBe(before + 1);
     expect([s.begin.mock.calls.length, s.finish.mock.calls.length]).toEqual([1, 1]);
-    await press(labelled(/^다운로드$/)[0]); // (a second press after it is done receives nothing again)
-    expect(s.finish).toHaveBeenCalledTimes(1);
+    // a second press after it is done answers: it shows the file in its folder (and receives nothing again)
+    await press(labelled(/^다운로드$/)[0]);
+    expect([s.finish.mock.calls.length, s.reveal.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('⭐while the receive is under way the «다운로드» is held (a press then would do nothing), and it is pressable again when it is done', async () => {
+    mainComputer(200); const s = saver();
+    let release: () => void = () => {};
+    (s.piece as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((r) => { release = r; }));
+    await open({ chatOnly: true, saver: s });
+    await act(async () => { labelled(/^다운로드$/)[0].click(); });
+    await settle();
+    expect((labelled(/^다운로드$/)[0] as HTMLButtonElement).disabled).toBe(true);
+    const menuRows = async () => {
+      const area = document.querySelector('[class*="pinch-zoom"]') as HTMLElement;
+      await act(async () => { area.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })); });
+      const rows = [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent?.trim());
+      await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.body.click(); });
+      return rows;
+    };
+    expect(await menuRows()).toEqual(['이미지 복사']); // (the picture menu's save row is held too)
+    await act(async () => { release(); }); await settle();
+    expect((labelled(/^다운로드$/)[0] as HTMLButtonElement).disabled).toBe(false);
+    expect(await menuRows()).toEqual(['이미지 복사', '이미지 저장…']);
   });
 
   it('⭐no saver: NO «다운로드» button, no «save image» row in the picture menu, and the sentence stays', async () => {

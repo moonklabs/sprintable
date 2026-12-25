@@ -69,6 +69,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
   const chatOnly = useChatOnlyScreen(); // story 5215: on the second computer the picture is a small one — it says so, and there is no original to open
   const saver = useFileSaver(); // story 5254: where the app can save a file, the original is received by the same path as any other file
   const receiveRef = useRef<ReceivedFileHandle | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'receiving' | 'ready' | 'failed' | 'elsewhere'>('idle'); // (the receive card's own state: the «다운로드» is held while a receive is under way)
   const [unavailable, setUnavailable] = useState<string | null>(null); // (`messageId:index` the main computer could not give — an older one: the card says so, and nothing is left that presses a receive that does nothing)
   const [index, setIndex] = useState(startIndex);
   const [signState, setSignState] = useState<SignState>('fetching');
@@ -228,7 +229,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      disabled={imageBusy}
+                      disabled={imageBusy || (original !== null && phase === 'receiving')}
                       onClick={() => { if (original) receiveRef.current?.receive(); else void saveImage(current.storedUrl, current.alt, ownSignedUrl); }}
                       aria-label={t('mediaDownload')}
                       className="size-9 touch:size-11 rounded-full text-on-scrim/80 transition hover:bg-on-scrim-fill-1 hover:text-on-scrim disabled:opacity-50"
@@ -364,7 +365,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
           {original && current && (
             // story 5254 — the original is received here, the same way as a file: the card below is the receive's own (progress · «열기» · «폴더에서 보기» · its failure lines), and the «download» above presses its «받기»
             <div className="mx-auto mb-4 w-full max-w-sm flex-shrink-0 rounded-ds-bubble bg-background px-1 py-1 text-foreground">
-              <ReceivedFile key={`${original.messageId}:${original.index}`} ref={receiveRef} onUnavailable={() => setUnavailable(`${original.messageId}:${original.index}`)} conversationId={conversationId ?? ''} messageId={original.messageId} index={original.index} name={current.alt} size={original.size} locale={locale} />
+              <ReceivedFile key={`${original.messageId}:${original.index}`} ref={receiveRef} onPhase={setPhase} onUnavailable={() => setUnavailable(`${original.messageId}:${original.index}`)} conversationId={conversationId ?? ''} messageId={original.messageId} index={original.index} name={current.alt} size={original.size} locale={locale} />
             </div>
           )}
           {pictureMenu && current && ownSignedUrl && (
@@ -373,7 +374,7 @@ export function ImageLightbox({ items, startIndex, conversationId, storyId, onCl
               y={pictureMenu.y}
               isMine={false}
               imageOnly
-              imageActions={{ onCopyImage: () => void copyImage(current.storedUrl, ownSignedUrl), onSaveImage: original ? () => receiveRef.current?.receive() : chatOnly ? undefined : () => void saveImage(current.storedUrl, current.alt, ownSignedUrl) }}
+              imageActions={{ onCopyImage: () => void copyImage(current.storedUrl, ownSignedUrl), onSaveImage: original ? (phase === 'receiving' ? undefined : () => receiveRef.current?.receive()) : chatOnly ? undefined : () => void saveImage(current.storedUrl, current.alt, ownSignedUrl) }}
               onReply={() => {}}
               onCopy={() => {}}
               onDelete={() => {}}
