@@ -1392,9 +1392,9 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   beforeEach(() => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; });
   afterEach(() => { window.matchMedia = mediaBefore; });
 
-  it('⭐ the icon bar has ONLY the places this window opens (chat · agents), no search, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
+  it('⭐ the icon bar has ONLY the places this window opens (chat · agents) and the search icon, no account; the list column has one row per screen of the list, the chosen one lit', async () => {
     await open('/chats');
-    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']); // (the agents screen of story 5228 AC2 lives in the agents place: its own icon)
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents', 'search']); // (the agents screen of story 5228 AC2 lives in the agents place: its own icon; the search icon is the web's own, last in the bar)
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual(['page', null, null]);
     expect(rail()!.querySelector('[data-rail-item="depth1-chat"]')!.getAttribute('aria-current')).toBe('page');
@@ -1418,7 +1418,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
     expect(noRow, 'the catalog has an item without a list row').toBeDefined();
     const hidden: PairedScreen = { id: 'hiddenrow', nav: noRow!.id, render: () => <p /> };
     await mountScreens([...PAIRED_SCREENS.filter((s) => s.id !== 'agents'), agentsRow, hidden]);
-    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents', 'search']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']); // the chat place's rows
     await act(async () => { (rail()!.querySelector('[data-rail-item="depth1-agents"]') as HTMLElement).click(); }); await settle();
     expect(document.querySelector('[data-testid="agents-screen"]')).not.toBeNull();
@@ -1437,7 +1437,7 @@ describe('[SID:5228] a wide window has the web shell\'s own icon bar and list co
   it('⭐ a screen that names NO item of the catalog (or has no row in a list) draws no row and no cell, does not light a place and does not crash — even when it is the first, chosen screen', async () => {
     const orphan: PairedScreen = { id: 'orphan', nav: 'no-such-item', render: () => <p data-testid="orphan-screen">x</p> };
     await mountScreens([orphan, ...PAIRED_SCREENS]);
-    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents']);
+    expect(railItems()).toEqual(['depth1-chat', 'depth1-agents', 'search']);
     expect(rows().map((r) => r.textContent)).toEqual(['대화', '문서', '일감']);
     expect(rows().some((r) => r.getAttribute('data-nav-id') === 'orphan')).toBe(false);
   });

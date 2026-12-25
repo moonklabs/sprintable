@@ -30,7 +30,7 @@ export function placesOf(screens: readonly Pick<PairedScreen, 'nav'>[]): Depth1I
   return DEPTH1_IDS.filter((id) => screens.some((s) => placeOf(s) === id));
 }
 
-export function PairedWideMenu({ screens, active, onPick, labelOf }: { screens: readonly PairedScreen[]; /** the chosen screen's id */ active: string; onPick: (id: string) => void; labelOf: (screen: PairedScreen) => string }) {
+export function PairedWideMenu({ screens, active, onPick, labelOf, onSearch }: { /** opens the window's search (the icon bar's search icon, as on the web) — none: no icon */ onSearch?: () => void; screens: readonly PairedScreen[]; /** the chosen screen's id */ active: string; onPick: (id: string) => void; labelOf: (screen: PairedScreen) => string }) {
   const current = screens.find((s) => s.id === active);
   const places = placesOf(screens);
   // (a screen that has no row in a list — or names no item of the catalog — is never drawn as a row, and does not light a place: the window then lights the first place it has)
@@ -42,7 +42,8 @@ export function PairedWideMenu({ screens, active, onPick, labelOf }: { screens: 
       <NavRail
         places={places}
         active={place}
-        withSearch={false}
+        withSearch={onSearch !== undefined}
+        onOpenPalette={onSearch}
         onPlace={(id) => { const first = screens.find((s) => placeOf(s) === id); if (first) onPick(first.id); }}
       />
       {/* the list column: same frame as the shell's (app-sidebar.tsx) — the icon bar holds the left edge, the column stands to the right of it */}

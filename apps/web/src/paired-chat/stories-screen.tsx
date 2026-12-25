@@ -4,12 +4,14 @@
 // organization — the person's own from `GET /api/projects`), a status to filter by, a search, the list (`GET /api/stories?project_id=…`), and the reading view the chat already uses for a story card (`EntityPreviewModal`).
 // What it writes: ONE thing, the status of a story (`PATCH /api/stories/{id}/status` — the endpoint that runs the state machine; the general PATCH leaves `status` out). No new story, no edit, no delete, no comment here.
 // Every request is a row of the allow table (contracts/wp-gateway-allow-v1.json); a refusal says so in one line and offers to ask again. The cell draws only inside itself: no tab bar, no address, no frame of its own.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { EmptyState } from '@/components/ds/empty-state';
 import { IconButton } from '@/components/ds/icon-button';
+import { useOpenRequest, type OpenRequest } from './open-request';
+import { PairedSearchButton } from './search-context';
 import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
 import { ListRow } from '@/components/ds/list-row';
@@ -58,6 +60,14 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const seq = useRef(0);
   const [refresh, setRefresh] = useState(0); // (a change that was written makes the list ask again — through the effect below, which always reads what is chosen NOW, never what was shown when the write began)
   const shown = useRef('');
+  const wanted = useRef<Shown | null>(null); // (a result of the window's search, of ANOTHER project than the one shown: opened once the list has moved to that project)
+  const chosenNow = useRef<string | null>(projectId);
+  useLayoutEffect(() => { chosenNow.current = chosen; });
+  // a story picked in the window's search opens in the reading pane (its project first, when it is not the one shown)
+  const onOpenRequest = useCallback((r: OpenRequest) => {
+    if (r.projectId !== chosenNow.current) { wanted.current = { id: r.id, title: r.title }; setChosen(r.projectId); setAsked(''); setTyped(''); setStatus(''); return; }
+    setSaid(null); setOpen({ id: r.id, title: r.title });
+  }, []);
   const statusWord = (v: string | undefined): string | null => {
     switch (v) {
       case 'backlog': return t('chatOnlyStoryStatusBacklog');
@@ -107,9 +117,11 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   useEffect(() => {
     if (!chosen) return;
     const key = `${chosen}\u0000${asked}\u0000${status}`;
-    if (key !== shown.current) { shown.current = key; setOpen(null); setSaid(null); } // (another project · filter · search closes the reading pane; a refresh after a change does not)
+    if (key !== shown.current) { shown.current = key; setOpen(wanted.current); wanted.current = null; setSaid(null); } // (another project · filter · search closes the reading pane; a refresh after a change does not)
     if (view === 'list') void ask(chosen, asked, status, null); // (the board asks for its own columns)
   }, [chosen, asked, status, refresh, ask, view]);
+
+  useOpenRequest('story', onOpenRequest); // (after the effect above, which would otherwise close what this opens when the screen is first shown)
 
   const onSearch = (e: FormEvent) => { e.preventDefault(); setAsked(typed.trim()); };
 
@@ -177,7 +189,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const board = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="paired-stories">
       <div className={`${open ? 'hidden' : 'flex'} flex-col gap-2 p-3`}>
-        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">{switcher}</div>{toggle}</div>
+        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">{switcher}</div>{toggle}<PairedSearchButton /></div>
         <form role="search" onSubmit={onSearch} className="flex gap-2">
           <Input type="search" aria-label={t('chatOnlyStoriesSearch')} placeholder={t('chatOnlyStoriesSearch')} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="paired-stories-search" />
           <Button type="submit" variant="secondary">{t('chatOnlyDocsSearchGo')}</Button>
@@ -200,7 +212,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
       <section aria-label={t('chatOnlyStoriesList')} className={`${open ? 'hidden lg:flex' : 'flex'} min-h-0 w-full min-w-0 flex-col gap-2 p-3 lg:w-80 lg:shrink-0 lg:border-r lg:border-ds-line`}>
         {/* the project: the web's project switcher, its seen parts (components/nav/project-switcher-parts.tsx — the list column's switcher draws the same ones); the lines are the person's own (GET /api/projects), a press chooses
             the project WHOSE stories this cell shows (the project the window is connected to does not change). No organization name, settings gear, «새 프로젝트», other organization or «새 조직» is given, so none is drawn. */}
-        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">{switcher}</div>{toggle}</div>
+        <div className="flex items-center gap-2"><div className="min-w-0 flex-1">{switcher}</div>{toggle}<PairedSearchButton /></div>
         <NativeSelect aria-label={t('chatOnlyStoriesStatusFilter')} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="paired-stories-filter">
           <option value="">{t('chatOnlyStoriesStatusAll')}</option>
           {STORY_STATUS_ORDER.map((s) => <option key={s} value={s}>{statusWord(s)}</option>)}

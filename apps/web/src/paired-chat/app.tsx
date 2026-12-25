@@ -22,6 +22,8 @@ import { probeFileSaver } from './fetch-saver';
 import { fetchMe } from '@/lib/me-client';
 import { useIsBelowLg } from '@/hooks/use-mobile';
 import { PairedScreenBar } from './screen-bar';
+import { PairedSearch } from './search-dialog';
+import { PairedSearchContext } from './search-context';
 import { PairedWideMenu, PAIRED_MENU_LINK } from './wide-menu';
 import { menuScreens, useScreenLabel } from './screen-meta';
 import { PAIRED_SCREENS, type PairedScreen } from './screens';
@@ -71,6 +73,17 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
   const phone = useIsBelowLg(); // (the web shell's own ruler: under the 1024 line, known at the first render)
   const bar = menuScreens(screens).length >= 2 && phone; // the bottom bar (the wide window keeps its row above the page and the old frame)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const kinds = { doc: screens.some((s) => s.id === 'docs'), story: screens.some((s) => s.id === 'stories') }; // (the search finds what this window has a screen to open)
+  const searchable = kinds.doc || kinds.story;
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  // ⌘K / Ctrl+K, as on the web
+  useEffect(() => {
+    if (!searchable) return undefined;
+    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen(true); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [searchable]);
   const room = /^\/chats\/[^/]+/.test(pathname);
   const panels = screens.map((s) => (
     // (a wide window has no tab for a panel — its menu is links: the panel is then no «tabpanel» of nothing)
@@ -87,23 +100,26 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
       }}
     >
       <RefreshProvider>
+        <PairedSearchContext.Provider value={searchable ? openSearch : null}>
         <RealtimeProvider currentTeamMemberId={me.id}>
           <TopBarProvider pathname={pathname}>
             {/* the list has its own heading: on a phone the bar above it would be an empty strip */}
             <SidebarProvider className={cn('dashboard-shell-root h-svh', bar && BAR_DOCK)} style={bar ? FRAME_BAR : FRAME} open={!phone} data-topbar-hidden-phone={room ? undefined : ''} data-topbar-hidden={room ? undefined : ''}>
               <Tabs value={screen} onValueChange={(v) => { if (screens.some((s) => s.id === v)) setScreen(v); }} className={phone ? 'min-w-0 flex-1' : 'contents'}>
                 {/* story 5228: a wide window has the web shell's own icon bar and list column (the screens it can open, by the place the shell's table gives them) */}
-                {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} /> : null}
+                {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} onSearch={searchable ? openSearch : undefined} /> : null}
                 {/* the SAME element in both widths: a window that crosses the 1024 line keeps its panels mounted (an open room, its scroll, its draft) */}
                 <SidebarInset className={phone ? 'min-h-0 min-w-0' : 'relative min-w-0 overflow-hidden'}>{panels}</SidebarInset>
                 {/* story 5229: the menu stays under an open room too (before, the tab row went away inside a room on a phone, and the person had no way to the other screens) */}
                 {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={labelOf} /> : null}
               </Tabs>
+              {searchable ? <PairedSearch open={searchOpen} onOpenChange={setSearchOpen} projectId={me.project_id} projectName={me.project_name} kinds={kinds} onPick={(k) => setScreen(k === 'doc' ? 'docs' : 'stories')} /> : null}
               <KeyboardOpenWatcher />
               <BottomDock />
             </SidebarProvider>
           </TopBarProvider>
         </RealtimeProvider>
+        </PairedSearchContext.Provider>
       </RefreshProvider>
     </DashboardCtx.Provider>
   );
