@@ -4,7 +4,7 @@ The shape and the plain CHECKs live here as in the other gateway models; the rul
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,9 @@ class GatewaySecretOpRequest(Base):
         CheckConstraint("consumed_at IS NULL OR approved_at IS NOT NULL", name="ck_gateway_secret_op_requests_consumed_was_approved"),
         CheckConstraint("consumed_at IS NULL OR cancelled_at IS NULL", name="ck_gateway_secret_op_requests_consumed_or_cancelled"),
         CheckConstraint("(acknowledged_at IS NULL) = (acknowledged_key_id IS NULL) AND (acknowledged_at IS NULL OR consumed_at IS NOT NULL)", name="ck_gateway_secret_op_requests_ack"),
+        CheckConstraint(
+            "(result_key_id IS NULL) = (keys_ended IS NULL) AND (result_key_id IS NULL) = (result_key_prefix IS NULL) AND (result_key_id IS NULL OR consumed_at IS NOT NULL)", name="ck_gateway_secret_op_requests_result",
+        ),
         Index("uq_gateway_secret_op_requests_one_open", "binding_id", unique=True, postgresql_where=text("consumed_at IS NULL AND cancelled_at IS NULL")),
         Index("ix_gateway_secret_op_requests_host_open", "host_id", "created_at", postgresql_where=text("consumed_at IS NULL AND cancelled_at IS NULL")),
         Index("ix_gateway_secret_op_requests_host_unacknowledged", "host_id", "consumed_at", postgresql_where=text("consumed_at IS NOT NULL AND acknowledged_at IS NULL")),
@@ -57,3 +60,7 @@ class GatewaySecretOpRequest(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_key_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # story 5236 (P2 · alembic 0527): what the spend DID — the key it made (issue: id + display prefix; revoke: the key it ended) and how many live keys it ended. Never a secret.
+    result_key_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    result_key_prefix: Mapped[str | None] = mapped_column(Text, nullable=True)
+    keys_ended: Mapped[int | None] = mapped_column(Integer, nullable=True)

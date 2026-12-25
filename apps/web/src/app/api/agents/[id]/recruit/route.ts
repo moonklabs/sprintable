@@ -1,5 +1,5 @@
 import { handleApiError } from '@/lib/api-error';
-import { apiSuccess, ApiErrors } from '@/lib/api-response';
+import { apiSuccessNoStore, ApiErrors } from '@/lib/api-response';
 import { getOrgProjectAuthContext } from '@/lib/auth-helpers';
 import { proxyToFastapi } from '@/lib/fastapi-proxy';
 
@@ -13,6 +13,6 @@ export async function POST(request: Request, { params }: RouteParams) {
     if (!me) return ApiErrors.unauthorized();
     const _r = await proxyToFastapi(request, `/api/v2/agents/${id}/recruit`);
     if (!_r.ok) return _r;
-    return apiSuccess(await _r.json());
+    return apiSuccessNoStore(await _r.json());   // story 5236: the agent's key plaintext may be in this answer — never cached
   } catch (err: unknown) { return handleApiError(err); }
 }
