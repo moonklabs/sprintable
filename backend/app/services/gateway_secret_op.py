@@ -248,17 +248,13 @@ async def spend_approval(
     """ONE statement: the request named by `request_handle` is this binding at its CURRENT generation, this operation, this agent, this very argument hash, approved less than 60 s ago by a phone that is still on the host's
     list, not spent, not ended — and the binding is still `confirmed` at that generation. Then it is spent. Otherwise `secret_op_not_authorized` (403) and nothing changed. The caller runs this FIRST in the
     transaction that also revokes the old keys, makes the new one, writes the audit line and commits (the commit guard of a gateway write reads the binding once more); a rollback gives the approval back.
-    C0 again, AT THE SPEND: the phone said yes to an agent that was inside the binding's scope when asked; the agent is read once more here (the member row is held `FOR SHARE` until the commit, so it cannot be
-    deactivated in between — and for a project binding its seat, the `agent_project_profiles` line, is held the same way) and an agent that has since left the scope or been switched off is «no such agent» (404 `HTTPException`,
-    NOT a `SecretOpError`: the route lets it through as the answer) with the approval left unspent. `org_id` must be the session's own organization (`secret_op_not_authorized` otherwise)."""
+    C0 again, AT THE SPEND: the phone said yes to an agent that was inside the binding's scope when asked; the agent is read once more here, in the transaction that spends the approval, and an agent that has since
+    left the scope or been switched off is «no such agent» (404 `HTTPException`, NOT a `SecretOpError`: the route lets it through as the answer) with the approval left unspent. `org_id` must be the session's own
+    organization (`secret_op_not_authorized` otherwise). NO row lock is taken on the agent · its seat · its grants (codex rounds 2-3 asked for them and found a new unlocked source each time — `members`,
+    `agent_project_profiles`, `project_access`; the locks would also cross the commit guard's `org_members` / `project` order): a seat change that commits in the milliseconds between this read and the commit is
+    NOT stopped, and that is accepted — the owner's phone said yes to THIS agent a few seconds ago, and that yes (not the seat) is what lets the key be made; the route takes the ownership check (`assert_agent_owner_mutable`) in the same transaction."""
     if str(org_id) != str(auth.org_id):
         raise SecretOpError(NOT_AUTHORIZED)                      # (the organization is the session's own: a caller cannot name another one to widen what the agent check reads)
-    from app.services.gateway_scope import bound_project_of
-
-    await db.execute(text("SELECT 1 FROM members WHERE id = :a FOR SHARE"), {"a": agent_id})
-    bound = bound_project_of(auth)
-    if bound is not None:                                        # (a project binding reads the SEAT — an agent's line in `agent_project_profiles` (the `team_members` view's agent half): held too, so removing the seat waits for this transaction)
-        await db.execute(text("SELECT 1 FROM agent_project_profiles WHERE project_id = :p AND member_id = :a FOR SHARE"), {"p": bound, "a": agent_id})
     await agent_in_scope(db, auth, agent_id, org_id)
     try:
         digest = args_hash(op=op, binding_id=auth.binding_id, generation=auth.generation, agent_id=agent_id, tool_scope=tool_scope, expires_at=expires_at, key_id=key_id)

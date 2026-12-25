@@ -431,27 +431,16 @@ async def test_09c_an_agent_that_left_the_scope_or_was_switched_off_after_the_ye
             await _close(sc["engine"], w)
 
 
-async def test_09d_the_spend_holds_the_agent_and_its_seat_until_the_transaction_ends():
-    """codex round 2 (HIGH): the scope read at the spend must still be true when the transaction commits — switching the agent off or taking its seat away WAITS for the spend's transaction."""
-    from sqlalchemy.exc import DBAPIError
-
+async def test_09d_the_organization_of_the_spend_is_the_sessions_own():
     sc = await _scene(bound=True); w = sc["w"]
     try:
         req, row, exp = await _ready(sc)
-        for what, sql in (("switched off", "UPDATE members SET is_active = false WHERE id = :a"), ("seat removed", "DELETE FROM agent_project_profiles WHERE member_id = :a AND project_id = :p")):
-            async with w.Session() as s:
-                await gso.spend_approval(s, sc["auth"], org_id=sc["org"], request_handle=req.request_handle, op=gso.OP_ISSUE, agent_id=sc["a_p"], tool_scope=SCOPE, expires_at=exp)     # (not committed yet)
-                async with w.Session() as other:
-                    await other.execute(text("SET LOCAL lock_timeout = '400ms'"))
-                    with pytest.raises(DBAPIError):
-                        await other.execute(text(sql), {"a": sc["a_p"], "p": sc["p"]})
-                    await other.rollback()
-                await s.rollback()
-            assert (await _row(sc, req.request_handle)).consumed_at is None, what
-        # the organization is the session's own
         async with w.Session() as s:
             with pytest.raises(gso.SecretOpError):
                 await gso.spend_approval(s, sc["auth"], org_id=uuid.uuid4(), request_handle=req.request_handle, op=gso.OP_ISSUE, agent_id=sc["a_p"], tool_scope=SCOPE, expires_at=exp)
+            await s.rollback()
+        assert (await _row(sc, req.request_handle)).consumed_at is None
+        assert await _spend(sc, req.request_handle, expires=exp) is None, "the session's own organization: it goes through"
     finally:
         await _close(sc["engine"], w)
 
