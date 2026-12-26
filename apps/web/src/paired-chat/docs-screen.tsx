@@ -227,7 +227,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
           editing ? (
             <>
               <div className="p-2 lg:hidden"><Button type="button" variant="secondary" onClick={() => { setEditing(false); setOpen(null); }} data-testid="paired-docs-back">{t('chatOnlyDocsBack')}</Button></div>
-              <DocEdit key={open.id} docRef={open.id} boundProjectId={projectId} onDone={(saved) => { setEditing(false); setReadKey((k) => k + 1); if (saved) { setOpen((o) => (o && o.title !== saved.title ? { ...o, title: saved.title } : o)); if (chosen) void ask(chosen, asked, null, deep.current ? 'peek' : 'show'); } }} />
+              <DocEdit key={open.id} docRef={open.id} boundProjectId={projectId} onDone={(saved) => { setEditing(false); setReadKey((k) => k + 1); if (saved) { setOpen((o) => (o && o.title !== saved.title ? { ...o, title: saved.title } : o)); if (chosen && paging.current === 0) void ask(chosen, asked, null, deep.current ? 'peek' : 'show'); /* (a «more» that is on its way is not cancelled by this read — the same care as the shown-again read above) */ } }} />
             </>
           ) : (
             <ChatOnlyDocOpenProvider value={openDoc}>
