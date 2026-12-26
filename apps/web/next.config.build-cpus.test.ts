@@ -1,5 +1,6 @@
 // story 5171 — `next build` may be told how many workers to start (NEXT_BUILD_CPUS → experimental.cpus): the shared dev machine's Docker VM (8 GB) cannot hold the nine that a 10-CPU machine starts by default.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { UPLOAD_BODY_LIMIT_BYTES } from './src/lib/attachment-limit';
 
 async function loadConfig(env: Record<string, string | undefined>) {
   vi.resetModules();
@@ -21,8 +22,8 @@ describe('next.config — NEXT_BUILD_CPUS', () => {
   it('a positive whole number becomes `experimental.cpus` — and beside the embedded build\'s own setting, not instead of it', async () => {
     expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '', NEXT_BUILD_CPUS: '3' })).experimental).toEqual({ cpus: 3 });
     expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '', NEXT_BUILD_CPUS: '1' })).experimental).toEqual({ cpus: 1 });
-    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '2' })).experimental).toEqual({ proxyClientMaxBodySize: '100mb', isrFlushToDisk: false, cpus: 2 });
-    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '' })).experimental).toEqual({ proxyClientMaxBodySize: '100mb', isrFlushToDisk: false });
+    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '2' })).experimental).toEqual({ proxyClientMaxBodySize: UPLOAD_BODY_LIMIT_BYTES, isrFlushToDisk: false, cpus: 2 });
+    expect((await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_BUILD_CPUS: '' })).experimental).toEqual({ proxyClientMaxBodySize: UPLOAD_BODY_LIMIT_BYTES, isrFlushToDisk: false });
   });
 
   it('anything else fails the build — it is never quietly ignored (0, a negative, a fraction, a letter, a sign, a leading zero, a space, a huge number)', async () => {
