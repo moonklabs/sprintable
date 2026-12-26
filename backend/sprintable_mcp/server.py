@@ -1027,7 +1027,7 @@ _TOOL_DEFS: list[tuple] = [
      ListConversationsInput, list_conversations),
     ("sprintable_update_chat_message",
      "[조직] 내가 보낸 블록 카드를 같은 자리에서 갱신 — 진행 보고 · PR처럼 이어지는 카드를 새 글로 쌓지 않고 고친다(깨움 · 알림 없음 · 카드에 «업데이트됨 · 시각 · n번째»). 새 블록은 blocks로, 또는 틀 이름 + 값(preset · values)으로"
-     " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
+     " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 진행 카드의 «한 줄만» 움직일 땐 카드를 다시 보내지 말고 patch로 준다 — [{block, item, status 또는 percent 또는 detail}] (번호는 0부터 · blocks · preset과는 같이 못 줌). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
      UpdateChatMessageInput, update_chat_message),
     ("sprintable_list_chat_presets",
      "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다. 기본 틀에 더해 이 조직의 관리자가 만든 틀(이름이 org.로 시작)도 나온다."
@@ -1035,7 +1035,7 @@ _TOOL_DEFS: list[tuple] = [
      " `preset`(이름)과 `values`(칸 값)를 준다 — 블록을 손으로 짓는 것보다 짧고, 카드 모양이 늘 같다.",
      ListChatPresetsInput, list_chat_presets),
     ("sprintable_send_chat_message",
-     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 카드 없이 글 한 줄로 답하되 그 글도 이 대화방에 보낸다(터미널에만 쓰지 않는다). conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다 · 자기 질문 도구(AskUserQuestion)도 이 방 사람에게 닿지 않으니 사람에게 물을 때는 선택지 카드나 request_decision으로) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
+     "[조직] 사람에게 날짜 · 글 · 선택 같은 값을 물어야 하면 글로 되묻지 말고 blocks의 form 카드 한 장(칸 1~10개 · 종류: text · date · check · multi · slider)으로 보낸다. 사람이 칸을 채워 보내면 값이 block_answer.values로 온다. 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고하면 content는 머리말 한 줄 · 내용은 blocks(또는 preset). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 카드 없이 글 한 줄로 답하되 그 글도 이 대화방에 보낸다(터미널에만 쓰지 않는다). conversation thread에 채팅 메시지 발송(사람이 대화에서 말을 걸고 답이 필요하면 그 대화에 이 도구로 남긴다 · 이벤트 · 결과 · 남에게 한 말은 답할 일이 아니다 · 터미널에만 쓴 답은 사람에게 닿지 않는다 · 자기 질문 도구(AskUserQuestion)도 이 방 사람에게 닿지 않으니 사람에게 물을 때는 선택지 카드나 request_decision으로) — 진행 보고 · 선택지(사람이 단추로 고름) · 표는 글 대신 카드로: blocks로 진행 · 선택지 · 표 · 필드 · 물건 카드를 방에 한 장의"
      " 카드로 보낼 수 있다(진행 보고·결과 표는 긴 글 대신 blocks로 — 또는 틀 이름 + 값(preset · values)으로 서버가 펼치게, 목록은 sprintable_list_chat_presets). conversation_id로 대화를 지정(thread_id는"
      " 폐기 예정 별칭 — story #2427: 이 도구들의 «응답» thread_id는 대화 ID가 아니라 회신 스레드"
      " ID이므로, 응답을 보고 그대로 다시 부를 때는 conversation_id를 쓸 것). mentions="
@@ -1047,7 +1047,7 @@ _TOOL_DEFS: list[tuple] = [
      SendChatInput, send_chat_message),
     # story 5100 (다): the shortest road for the report a bare agent writes as plain text — its arguments ARE the card (headline · items · stats); it posts through send_chat_message.
     ("sprintable_send_progress_report",
-     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 이 도구를 쓴다 — headline(머리말 한 줄) · items(항목별 상태: label · status pending|active|done|blocked · percent? · detail?) ·"
+     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 이 도구를 쓴다. 이미 보낸 진행 카드의 진행이 바뀌면 새로 보내지 말고 sprintable_update_chat_message의 patch로 그 줄만 고친다. 보낼 땐 headline(머리말 한 줄) · items(항목별 상태: label · status pending|active|done|blocked · percent? · detail?) ·"
      " stats(맨 위 수치: label · value)를 주면 방에 한 장의 카드(머리말 · 수치 · 진행 목록)로 간다. 긴 글을 send_chat_message의 content에 쓰는 대신 이걸 부른다"
      " (conversation_id = 보고를 받을 방 · 보내는 길 · 응답은 send_chat_message와 같다). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 이 도구로 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 이 도구를 쓰지 않고 글 한 줄로 답하되 그 글도 이 대화방에 보낸다. 사람에게 하나를 고르게 하려면 선택지 카드나 request_decision을 쓴다.",
      SendProgressReportInput, send_progress_report),

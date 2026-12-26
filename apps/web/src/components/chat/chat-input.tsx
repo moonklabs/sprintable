@@ -44,6 +44,7 @@ import { LAYER } from '@/components/ds/layers';
 import { fetchWithAuth } from '@/lib/db/client';
 import { insidePhoneApp, isCanonicalProjectId, sayElsewhere, useChatOnlyProject, useChatOnlyScreen } from '@/lib/chat-only-screen';
 import { bodyWithFilesFit, FILES_PER_MESSAGE, fileTrouble, type FileTrouble } from '@/lib/paired-composer';
+import { ATTACHMENT_MAX_BYTES } from '@/lib/attachment-limit';
 import { participantDisplayLabel } from '@/lib/member-display';
 import { extractBackendErrorMessage } from '@/lib/api-error-message';
 import { useFlatHref } from '@/hooks/use-flat-href';
@@ -802,10 +803,15 @@ export function ChatInput({ onSend, onUploadFile, disabled, placeholder, project
     }
   };
 
-  const addFiles = (files: File[]) => {
-    if (files.length === 0) return;
+  const addFiles = (picked: File[]) => {
+    if (picked.length === 0) return;
     if (chatOnly && !onUploadFile) { sayElsewhere('file'); return; } // (a page that cannot send files — the phone's, until its own story — says so, never swallows)
     setUploadFailed(false); setAttachNeedsProject(false); setFileFailed(null);
+    // story 5263 — a file over the attachment limit is not taken, and the person is told BEFORE anything goes up (the second computer's page says the same when it is sent: file-pieces `too_large`)
+    const tooBig = chatOnly ? undefined : picked.find((f) => f.size > ATTACHMENT_MAX_BYTES);
+    const files = tooBig ? picked.filter((f) => f.size <= ATTACHMENT_MAX_BYTES) : picked;
+    if (tooBig) setFileFailed({ file: tooBig, why: 'too_large' });
+    if (files.length === 0) return;
     // the files already attached and the first of the new ones are kept; the overflow is always the LAST of the files just
     // picked — counted so the line below can say so (Yuna: the person must know which ones to pick again)
     setDroppedFiles(Math.max(0, pendingFiles.length + files.length - maxAttachments));

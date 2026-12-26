@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MESSAGE_BODY_CAP } from './paired-composer';
+import { FILE_MAX_BYTES as CONTRACT_FILE_MAX_BYTES } from '@/paired-chat/attachment-pieces-contract';
+import { ATTACHMENT_MAX_BYTES } from './attachment-limit';
 import { cutName, FILE_MAX_BYTES, FileSendError, OLD_MAIN_FILE_MAX_BYTES, PIECE_BYTES, sendFile, STUCK_MS, UPLOADING_MAX_MS } from './file-pieces';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 8)) & 255);
@@ -201,4 +203,20 @@ it('⭐the numbers of the screen are the numbers of the allow table', () => {
   expect([pieces.method, pieces.content_kind, pieces.query, pieces.body_cap_bytes, pieces.hands_on_to!.file_cap_bytes])
     .toEqual(['POST', 'application/octet-stream', ['upload', 'n', 'of', 'bytes', 'sum', 'name'], PIECE_BYTES, FILE_MAX_BYTES]);
   expect(table.allow.find((r) => r.method === 'POST' && r.path === '/api/conversations/{conversation_id}/messages')!.body_cap_bytes).toBe(MESSAGE_BODY_CAP);
+});
+
+// story 5263 — the received-file contract (the page's side of the pieces) takes its limit from the one place too: a limit typed a second time would reject, on the receiving computer, a file the upload took
+describe('one attachment limit (5263)', () => {
+  it('⭐ the upload route\'s pieces, and the received-file contract, are the one limit', () => {
+    expect(FILE_MAX_BYTES).toBe(ATTACHMENT_MAX_BYTES);
+    expect(CONTRACT_FILE_MAX_BYTES).toBe(ATTACHMENT_MAX_BYTES);
+  });
+  it('⭐ and each of them TAKES it from the one place (a second typed number of the same value would pass the line above and drift later)', () => {
+    const here = path.resolve(__dirname, '..');
+    for (const file of ['lib/file-pieces.ts', 'paired-chat/attachment-pieces-contract.ts', 'app/api/conversations/[conversation_id]/attachments/route.ts']) {
+      const src = readFileSync(path.join(here, file), 'utf8');
+      expect(src, file).toMatch(/from '(\.\/|@\/lib\/)attachment-limit'/); // reverted (the number typed again) → no import → RED
+      expect(src, file).not.toMatch(/=\s*100\s*\*\s*1024\s*\*\s*1024/);
+    }
+  });
 });

@@ -6,6 +6,7 @@ import { defaultConfig } from 'next/dist/server/config-shared';
 import { ImageOptimizerCache } from 'next/dist/server/image-optimizer';
 import FileSystemCache from 'next/dist/server/lib/incremental-cache/file-system-cache';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ATTACHMENT_MAX_BYTES, MULTIPART_FRAME_ALLOWANCE_BYTES, UPLOAD_BODY_LIMIT_BYTES } from './src/lib/attachment-limit';
 
 async function loadConfig(env: Record<string, string | undefined>) {
   vi.resetModules();
@@ -23,10 +24,27 @@ describe('next.config — the desktop app\'s build', () => {
     expect(cfg.experimental?.['proxyClientMaxBodySize']).toBeUndefined();
   });
 
-  it('SPRINTABLE_EMBEDDED_BUILD=1: NO build-time rewrite (its destination would be a baked address — a stranger\'s server on the default port), and the proxy may buffer up to the attachment limit (100 MB)', async () => {
+  it('SPRINTABLE_EMBEDDED_BUILD=1: NO build-time rewrite (its destination would be a baked address — a stranger\'s server on the default port), and the proxy may buffer up to the attachment limit (100 MiB) plus the multipart frame', async () => {
     const cfg = await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1', NEXT_PUBLIC_FASTAPI_URL: 'https://api.example.com' });
     expect(await cfg.rewrites!()).toEqual([]);
-    expect(cfg.experimental?.['proxyClientMaxBodySize']).toBe('100mb');
+    expect(cfg.experimental?.['proxyClientMaxBodySize']).toBe(UPLOAD_BODY_LIMIT_BYTES);
+  });
+
+  // story 5263 — a file of exactly the attachment limit (100 MiB) goes up inside a multipart body: file + frame. A limit of exactly 100 MiB cut that body («Request body exceeded 100MB» · «expected boundary after body»)
+  // and the message never stood on the main computer (found by the two-app walk's d1 row, twice in two runs). The frame is MEASURED here from a real multipart body, not guessed.
+  it('the embedded body limit holds the largest allowed upload: the 100 MiB file + its multipart frame, the longest name (story 5263)', async () => {
+    const cfg = await loadConfig({ SPRINTABLE_EMBEDDED_BUILD: '1' });
+    const limit = cfg.experimental?.['proxyClientMaxBodySize'];
+    expect(typeof limit, 'a number of bytes, from src/lib/attachment-limit.ts — not a second number typed here').toBe('number');
+    expect(limit).toBe(ATTACHMENT_MAX_BYTES + MULTIPART_FRAME_ALLOWANCE_BYTES);
+    const small = 1024; const form = new FormData();
+    form.append('file', new File([new Uint8Array(small)], `${'가'.repeat(251)}.pdf`, { type: 'application/octet-stream' })); // (the longest name the server takes: 255 letters, Korean ones 3 bytes each)
+    form.append('project_id', '00000000-0000-0000-0000-000000000000');
+    const frame = (await new Response(form).arrayBuffer()).byteLength - small;
+    expect(frame, 'the frame was measured from a real multipart body').toBeGreaterThan(100);
+    expect(frame, 'and it is inside the room given to it').toBeLessThanOrEqual(MULTIPART_FRAME_ALLOWANCE_BYTES);
+    expect(ATTACHMENT_MAX_BYTES + frame, 'the biggest file + its frame fits the limit (a limit of exactly 100 MiB cut it)').toBeLessThanOrEqual(limit as number);
+    expect(limit as number, 'room for one frame, not for a second file').toBeLessThan(ATTACHMENT_MAX_BYTES + 1024 * 1024);
   });
 
   it('only exactly "1" switches it on', async () => {

@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 import createNextIntlPlugin from 'next-intl/plugin';
 import path from 'path';
+import { UPLOAD_BODY_LIMIT_BYTES } from './src/lib/attachment-limit';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
@@ -124,10 +125,13 @@ if (process.env.SPRINTABLE_DEPLOY_BUILD === '1' && !process.env.NEXT_PUBLIC_APP_
 // story 4824 — the build the desktop app carries (SPRINTABLE_EMBEDDED_BUILD=1, set by its build step; no hosted build sets it):
 // - no build-time rewrite of /api/v2 to the backend: its destination is baked at build time (a stranger's server on the default port, or nothing), and the app's backend port
 //   is only known when the app starts — /api/v2 reaches the backend through proxy.ts at request time, or not at all (a spelling the proxy skips answers 404, not a baked address);
-// - the proxy may buffer request bodies up to the attachment limit (100 MB, as the backend and the upload routes): Next's default 10 MB made a larger forwarded body fail with 500;
+// - the proxy may buffer request bodies up to the attachment limit (100 MB, as the backend and the upload routes) PLUS the multipart frame around the file: Next's default 10 MB made a larger forwarded body fail with 500;
+//   and a limit of exactly 100 MB cut the body of a file of exactly 100 MB (file + frame is more), so the upload failed with «expected boundary after body» and the message never stood (story 5263: the main computer's own web.log).
 // - story 5215: the running server writes nothing into its own folder. The app compares that whole folder with what it installed at every start, and Next's disk caches (`.next/cache`: pictures of `/_next/image` - made even for a
 //   refused request - and fetched data) made it «changed», so the app refused its own server. This one switch is what all of them ask; they stay in memory.
 const EMBEDDED_BUILD = process.env['SPRINTABLE_EMBEDDED_BUILD'] === '1';
+// the attachment limit + room for the multipart frame, from ONE place (src/lib/attachment-limit.ts — story 5263)
+const EMBEDDED_PROXY_BODY_LIMIT = UPLOAD_BODY_LIMIT_BYTES;
 
 // story 4917 (the VM frontend build) — `next build` runs the type check («Running TypeScript») inside the image build. On Cloud Build's default worker (e2-standard-2: 2 vCPU · 8 GB) it did not
 // finish: compile 279 s, then 7+ minutes in that step (dev deploys 46 · 54 · 55 blocked on 11-13) — the same source and build values on e2-highcpu-32 finished in 7 minutes
@@ -154,7 +158,7 @@ const BUILD_CPUS = buildCpus(process.env['NEXT_BUILD_CPUS']);
 
 const nextConfig: NextConfig = {
   ...(BUILD_ID ? { generateBuildId: async () => BUILD_ID } : {}),
-  ...(EMBEDDED_BUILD ? { experimental: { proxyClientMaxBodySize: '100mb', isrFlushToDisk: false } } : {}),
+  ...(EMBEDDED_BUILD ? { experimental: { proxyClientMaxBodySize: EMBEDDED_PROXY_BODY_LIMIT, isrFlushToDisk: false } } : {}),
   ...(SKIP_BUILD_TYPECHECK ? { typescript: { ignoreBuildErrors: true } } : {}),
   // Allow dev server access from non-localhost origins (e.g. Tailscale, LAN)
   // Set NEXT_DEV_ALLOWED_ORIGINS=host1,host2 in .env.local to enable

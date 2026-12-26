@@ -33,6 +33,7 @@ list_stories(...)`처럼 **직접 호출**하는 테스트가 흔한데(HTTP 왕
 시점에 거치는 자리라, 여기 적어야 «다음 사람도» 읽는다.
 """
 import ast
+import contextlib
 import functools
 import inspect
 import json
@@ -731,6 +732,8 @@ async def settle_global_background_work(timeout: float | None = None) -> None:
     import asyncio
 
     from app.core.database import engine as _global_engine
+    from app.core.database import read_engine as _read_engine
+    from app.core.database import worker_engine as _worker_engine
     from app.services import pg_pubsub
 
     bound = NON_DESTRUCTIVE_DRAIN_TIMEOUT_S if timeout is None else timeout
@@ -749,7 +752,21 @@ async def settle_global_background_work(timeout: float | None = None) -> None:
                 break
             await asyncio.wait(pending, timeout=remaining)
     finally:
-        await _global_engine.dispose()
+        # story 5256 — EVERY pool of the app is emptied, not the first one only: a pooled asyncpg connection is bound to the loop that opened it, and one left in `worker_engine`
+        # (test_5120 uses it) broke the first later test that connected through it (test_5226 · «got Future attached to a different loop») whenever a shard put the two together.
+        # `read_engine` is the same object as the global engine unless a read replica is configured — then it is a pool of its own and is emptied too.
+        # Each pool is emptied on its own: one that raises does not leave the ones after it full; the first error is raised once all of them have been tried.
+        pools = [_global_engine, _worker_engine]
+        if _read_engine is not _global_engine:
+            pools.append(_read_engine)
+        errors: list[Exception] = []
+        for pool in pools:
+            try:
+                await pool.dispose()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise errors[0]
 
 
 async def _dispose_global_engine() -> None:
@@ -764,11 +781,13 @@ def _in_test_loop(test_fn, after, mark: str):
     async def run(*args, **kwargs):
         try:
             result = await test_fn(*args, **kwargs)
-        except BaseException:
+        except BaseException as original:
             try:
                 await after()
-            except pytest.fail.Exception:
-                pass
+            except (pytest.fail.Exception, Exception) as cleanup:
+                # story 5256 — a cleanup that raises (a pool whose dispose fails) neither replaces the test's own failure nor vanishes: it is attached to it as a note
+                with contextlib.suppress(Exception):  # an exception whose `__notes__` is not a list refuses a note; that must not replace the failure either
+                    original.add_note(f"cleanup after the failure also raised: {cleanup!r}")
             raise
         await after()
         return result
