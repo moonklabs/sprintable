@@ -13,8 +13,9 @@
  *   501 `main_too_old`                              the main computer's app does not know files yet
  *   anything else                                   the file was not taken
  */
+import { ATTACHMENT_MAX_BYTES } from './attachment-limit';
 export const PIECE_BYTES = 65_432;
-export const FILE_MAX_BYTES = 100 * 1024 * 1024; // backend/app/services/paired_file.py FILE_MAX_BYTES = the main computer's own (HUMAN_ATTACHMENT_MAX_BYTES)
+export const FILE_MAX_BYTES = ATTACHMENT_MAX_BYTES; // backend/app/services/paired_file.py FILE_MAX_BYTES = the main computer's own (HUMAN_ATTACHMENT_MAX_BYTES)
 /**
  * What a main computer that still has the story 5215 app takes: pictures of at most 750 KB, by exactly the five query keys `upload,n,of,bytes,sum`; a piece with another key (our `name`) or a bigger whole is refused without a word, and this computer's
  * own app then tells the page 501 `main_too_old`. The page tells that apart from a failure (`old_main`) so it can ask again the old way (`plain`: the five keys, a picture made small when it is over this size) or say the app wants an update.

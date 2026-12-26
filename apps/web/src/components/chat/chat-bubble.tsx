@@ -633,6 +633,7 @@ export function ChatBubble(given: ChatBubbleProps) {
       // story 5215: on the second computer a picture is asked for by its message, not by its place in storage
       att: chatOnly && given.url && given.content_type?.startsWith('image/') ? { ...given, url: pictureAddress(attachmentConversationId, message.id, pos) } : given,
       imageIndex: isViewableAtt(given) ? atts.slice(0, pos).filter(isViewableAtt).length : undefined,
+      pos, // (story 5254: the attachment's own place in the message — the receive asks the main computer for it by this number)
     }));
   }, [message.attachments, attachmentConversationId, message.id, chatOnly]);
   const lightboxItems: LightboxItem[] = useMemo(
@@ -642,8 +643,9 @@ export function ChatBubble(given: ChatBubbleProps) {
         storedUrl: e.att.url!,
         alt: e.att.name ?? e.att.filename ?? t('attachmentFileAlt'),
         kind: e.att.content_type?.startsWith('video/') ? 'video' : 'image',
+        receive: { messageId: message.id, index: e.pos, size: e.att.size }, // (story 5254: the large view's «download» on the second computer receives this one's ORIGINAL)
       })),
-    [imageAttachmentEntries, t],
+    [imageAttachmentEntries, t, message.id],
   );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const handleOpenProfilePopover = useCallback((e: { currentTarget: Element }) => {
@@ -1147,6 +1149,7 @@ export function ChatBubble(given: ChatBubbleProps) {
                   );
                 }
                 if (imageIndex !== undefined) {
+                  const receive = chatOnly ? { messageId: message.id, index: i, size: att.size, locale } : undefined; // (story 5254: on the second computer the picture is drawn small — its ORIGINAL is received by the same path as any other file)
                   return (
                     <AttachmentImage
                       key={href ?? i}
@@ -1154,6 +1157,7 @@ export function ChatBubble(given: ChatBubbleProps) {
                       conversationId={attachmentConversationId}
                       alt={label}
                       onOpen={() => setLightboxIndex(imageIndex)}
+                      receive={receive}
                     />
                   );
                 }
@@ -1261,7 +1265,10 @@ export function ChatBubble(given: ChatBubbleProps) {
 
       {/* AC1/AC2: 컨텍스트 메뉴 */}
       {contextMenu && (() => {
-        const menu = (imageActions?: { onCopyImage: () => void; onSaveImage: () => void }) => (
+        const menu = (given?: { onCopyImage: () => void; onSaveImage: () => void }) => {
+          // story 5254: on the second computer the browser's own «save image» is refused by the window — the picture's «받기» card under it is the save; the menu keeps only «copy»
+          const imageActions = given && chatOnly ? { onCopyImage: given.onCopyImage } : given;
+          return (
           <MessageContextMenu
             x={contextMenu.x}
             y={contextMenu.y}
@@ -1277,7 +1284,8 @@ export function ChatBubble(given: ChatBubbleProps) {
             onBlock={onBlockUser}
             imageActions={imageActions}
           />
-        );
+          );
+        };
         const image = contextMenu.image;
         // story 5073 — the picture's actions (and the toast hook they need) exist only while the menu of a picture is open
         return image ? <ImageActionsHost image={image} scope={{ conversationId: attachmentConversationId }}>{(actions) => menu(actions)}</ImageActionsHost> : menu();

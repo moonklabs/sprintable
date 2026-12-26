@@ -6,9 +6,10 @@ import { Lock, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { fetchWithAuth } from '@/lib/db/client';
-import { useChatOnlyScreen } from '@/lib/chat-only-screen';
+import { useChatOnlyScreen, useFileSaver } from '@/lib/chat-only-screen';
 import { canOptimizePicture } from '@/lib/optimizable-picture';
 import { OnMainComputerLine } from './on-main-computer-line';
+import { ReceivedFile } from './received-file';
 
 /**
  * a54ddc16 — 첨부 이미지 auth-gated 렌더. public 직링크 대신 서명 라우트
@@ -43,14 +44,17 @@ interface AttachmentImageProps {
    * 생략하면(undefined) 기존 `<a target="_blank">` 그대로(story-detail-panel.tsx 등
    * 다른 호출부는 이 prop을 안 넘겨 회귀 0). */
   onOpen?: () => void;
+  /** story 5254 — given only on the second computer's screen: the picture drawn there is a small copy, so the ORIGINAL is received the way any other file is (pieces → the app's saver). The picture is not drawn at all (a HEIC · one over 25 MB) → the same card stands in its place. */
+  receive?: { messageId: string; index: number; size?: number; locale: string };
 }
 
 // AC2: 모든 상태가 공유하는 고정 프레임 — 여기 크기를 바꾸면 반드시 모든 분기에서 동일하게 유지할 것.
 const FRAME_CLASS = 'relative flex h-32 w-60 max-w-full items-center justify-center overflow-hidden rounded bg-muted';
 
-export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpen }: AttachmentImageProps) {
+export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpen, receive }: AttachmentImageProps) {
   const t = useTranslations('chats');
   const chatOnly = useChatOnlyScreen();
+  const saver = useFileSaver();
   const [state, setState] = useState<State>('idle');
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const retriedRef = useRef(false);
@@ -124,7 +128,7 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
   if (state === 'idle' || state === 'fetching') {
     return <div ref={rootRef} className={`${FRAME_CLASS} animate-pulse`} aria-busy="true" aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt} />;
   }
-  if (state === 'elsewhere') return <OnMainComputerLine what="file" words={alt} />;
+  if (state === 'elsewhere') return receive && conversationId ? <ReceivedFile conversationId={conversationId} messageId={receive.messageId} index={receive.index} name={alt} size={receive.size} locale={receive.locale} /> : <OnMainComputerLine what="file" words={alt} />;
   if (state === 'denied') {
     return (
       <div className={`${FRAME_CLASS} flex-col gap-1.5 text-muted-foreground`} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
@@ -147,16 +151,26 @@ export function AttachmentImage({ storedUrl, conversationId, storyId, alt, onOpe
       </div>
     );
   }
+  // the original, under the small picture — only where the app can save a file (no saver: nothing to press, so nothing is drawn)
+  const original = receive && conversationId && saver !== null
+    ? <ReceivedFile conversationId={conversationId} messageId={receive.messageId} index={receive.index} name={alt} size={receive.size} locale={receive.locale} />
+    : null;
   if (onOpen) {
     return (
-      <button type="button" onClick={onOpen} className={`${FRAME_CLASS} cursor-zoom-in`} aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
-        <Image src={signedUrl} alt={alt} fill sizes="240px" unoptimized={!canOptimizePicture(signedUrl)} onError={handleImgError} className="object-contain" />
-      </button>
+      <>
+        <button type="button" onClick={onOpen} className={`${FRAME_CLASS} cursor-zoom-in`} aria-label={alt} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
+          <Image src={signedUrl} alt={alt} fill sizes="240px" unoptimized={!canOptimizePicture(signedUrl)} onError={handleImgError} className="object-contain" />
+        </button>
+        {original}
+      </>
     );
   }
   return (
-    <a href={signedUrl} target="_blank" rel="noopener noreferrer" className={FRAME_CLASS} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
-      <Image src={signedUrl} alt={alt} fill sizes="240px" unoptimized={!canOptimizePicture(signedUrl)} onError={handleImgError} className="object-contain" />
-    </a>
+    <>
+      <a href={signedUrl} target="_blank" rel="noopener noreferrer" className={FRAME_CLASS} data-attachment-image="" data-stored-url={storedUrl} data-name={alt}>
+        <Image src={signedUrl} alt={alt} fill sizes="240px" unoptimized={!canOptimizePicture(signedUrl)} onError={handleImgError} className="object-contain" />
+      </a>
+      {original}
+    </>
   );
 }
