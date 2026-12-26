@@ -22,6 +22,13 @@ def test_the_sentence_names_the_five_kinds_so_the_agent_need_not_guess():
         assert kind in sentence, (kind, sentence)
 
 
+def test_the_head_also_says_how_many_fields_and_how_the_answer_comes_back():
+    # (codex 12-26: a head that names the card but not where the person's values arrive leaves the agent to find it deep in the `blocks` parameter)
+    sentence = FIRST_LINE[: FIRST_LINE.index("block_answer.values") + 20] if "block_answer.values" in FIRST_LINE else FIRST_LINE
+    for word in ("1~10", "block_answer.values"):
+        assert word in sentence, (word, FIRST_LINE)
+
+
 def test_the_progress_report_sentence_that_used_to_open_the_description_is_kept_right_after():
     assert "여러 항목의 상태 · 진행 · 수치" in SEND_DOC[:400]
     assert SEND_DOC.index("글로 되묻지 말고") < SEND_DOC.index("여러 항목의 상태")
