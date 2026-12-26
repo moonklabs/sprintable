@@ -772,6 +772,17 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     expect(notCarried()).toEqual([]);
   });
 
+  it('⭐a title typed in the editor is the heading of the reading pane when the person goes back (the heading no longer keeps the title the document was opened with)', async () => {
+    answerEdit();
+    await openEditor();
+    expect((document.querySelector('[data-testid="paired-docs-reading"]') as HTMLElement).textContent).not.toContain('윈도에서 고친 제목');
+    await writeInto(docField('paired-doc-edit-title'), '윈도에서 고친 제목');
+    await press('paired-doc-edit-back');
+    expect(patchesSent().length).toBe(1);
+    expect((document.querySelector('[data-testid="paired-docs-reading"]') as HTMLElement).textContent).toContain('윈도에서 고친 제목');
+    expect(notCarried()).toEqual([]);
+  });
+
   it('⭐a typed text is saved by itself after a pause (autosave), once; the state line says so', async () => {
     answerEdit();
     await openEditor();
