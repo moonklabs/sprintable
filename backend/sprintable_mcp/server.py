@@ -1047,7 +1047,7 @@ _TOOL_DEFS: list[tuple] = [
      SendChatInput, send_chat_message),
     # story 5100 (다): the shortest road for the report a bare agent writes as plain text — its arguments ARE the card (headline · items · stats); it posts through send_chat_message.
     ("sprintable_send_progress_report",
-     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 이 도구를 쓴다 — headline(머리말 한 줄) · items(항목별 상태: label · status pending|active|done|blocked · percent? · detail?) ·"
+     "[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 이 도구를 쓴다. 이미 보낸 진행 카드의 진행이 바뀌면 새로 보내지 말고 sprintable_update_chat_message의 patch로 그 줄만 고친다. 보낼 땐 headline(머리말 한 줄) · items(항목별 상태: label · status pending|active|done|blocked · percent? · detail?) ·"
      " stats(맨 위 수치: label · value)를 주면 방에 한 장의 카드(머리말 · 수치 · 진행 목록)로 간다. 긴 글을 send_chat_message의 content에 쓰는 대신 이걸 부른다"
      " (conversation_id = 보고를 받을 방 · 보내는 길 · 응답은 send_chat_message와 같다). 값이 둘 이상이면(예: 상태별 개수) 한 줄에 들어가도 이 도구로 카드. 하나를 묻는 짧은 물음(몇 개 · 누구 · 언제)의 답이 값 하나이면 이 도구를 쓰지 않고 글 한 줄로 답하되 그 글도 이 대화방에 보낸다. 사람에게 하나를 고르게 하려면 선택지 카드나 request_decision을 쓴다.",
      SendProgressReportInput, send_progress_report),

@@ -349,3 +349,22 @@ def test_the_one_line_answer_is_still_sent_to_the_room_not_only_written_in_the_t
     assert room in (SendChatInput.model_fields["content"].description or "")
     assert room in _doc("sprintable_send_chat_message") and room in _doc(TOOL) and room in (send_progress_report.__doc__ or "")
     assert "still sent to the room with send_chat_message" in (server.mcp.instructions or "")
+
+
+def test_the_progress_report_tool_says_in_its_first_200_characters_that_a_sent_card_is_fixed_with_the_one_line_patch_not_sent_again():
+    """story 5245 (AC5): a bare agent picks THIS tool for a progress card (12-26 probe: all 40 turns of Claude Code and Codex) — and its description said nothing about keeping the card current; the road for that
+    (`sprintable_update_chat_message` + `patch`) was described only on the other tool. Measured on a temporary develop server, a person's «keep the card current after every finished job» (no tool named): bare Claude Code sent a new
+    card instead of fixing in 7 of 10 turns, bare Codex used patch in 7 of 10 (3 sent the whole blocks again); with one sentence added to the person's line both went to 10 of 10. The DEPTH matters (the 5242 probe: a sentence deep in
+    a description is not met by Codex) — so the sentence is pinned in the first 200 characters.
+    Red when: the sentence leaves the description or moves past character 200 · it names a tool that is not registered · it names a `patch` the update tool does not take (the words would point at nothing) · the opening the 5100 tests pin changes."""
+    from sprintable_mcp.tools.chat import UpdateChatMessageInput
+
+    sentence = "이미 보낸 진행 카드의 진행이 바뀌면 새로 보내지 말고 sprintable_update_chat_message의 patch로 그 줄만 고친다"
+    doc = _doc(TOOL)
+    assert doc.startswith("[조직] 여러 항목의 상태 · 진행 · 수치(목록 · 표 · 여러 숫자)를 사람에게 보고할 때 이 도구를 쓴다."), doc[:80]  # (the 5100 opening is unchanged — the sentence follows it)
+    at = doc.find(sentence)
+    assert at >= 0, "the sentence is not in the description"
+    assert at + len(sentence) <= 200, f"the sentence ends at character {at + len(sentence)} — past the first 200"
+    assert any(n == "sprintable_update_chat_message" for n, _d, _c, _f in server._TOOL_DEFS)  # the tool the sentence names exists …
+    assert "patch" in UpdateChatMessageInput.model_fields  # … and takes the `patch` it names
+    assert "patch" in _doc("sprintable_update_chat_message")  # … and says so itself (the entry shape is spelled out THERE)
