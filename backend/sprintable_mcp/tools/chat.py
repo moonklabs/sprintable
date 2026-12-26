@@ -10,7 +10,7 @@ from typing import Literal
 
 import httpx
 from mcp.types import TextContent
-from pydantic import Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..api_client import SprintableApiError, UnsafeRequestPath, client
 from ..response import err, ok
@@ -516,8 +516,26 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
         return err(exc)
 
 
+class ProgressItemPatchInput(BaseModel):
+    """story 5245 (AC3) — ONE change to ONE line of a progress card you already sent. A plain model, NOT `SprintableInput`: that base carries the tool-level `project_id`, which would ride inside an entry the server refuses."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    block: int = Field(ge=0, description="카드 안 블록 번호(0부터). 진행(progress) 블록이어야 한다.")
+    item: int = Field(ge=0, description="그 진행 블록 안 항목 번호(0부터).")
+    status: Literal["pending", "active", "done", "blocked"] | None = Field(default=None, description="항목 상태: pending(아직) · active(하는 중) · done(끝) · blocked(막힘).")
+    percent: int | None = Field(default=None, ge=0, le=100, strict=True, description="진행률 0~100 정수.")
+    detail: str | None = Field(default=None, max_length=160, description="항목 부연 한 줄(≤160). 빈 글을 주면 부연이 지워진다.")
+
+    @model_validator(mode="after")
+    def _says_something(self) -> "ProgressItemPatchInput":
+        if self.status is None and self.percent is None and self.detail is None:
+            raise ValueError("status · percent · detail 중 하나는 있어야 합니다.")
+        return self
+
+
 class UpdateChatMessageInput(SprintableInput):
-    """story 5066 (K5c-2) — update a card of blocks you already sent, IN PLACE: the new blocks as `blocks` OR as a form + values (`preset` + `values`) — exactly one of the two."""
+    """story 5066 (K5c-2) — update a card of blocks you already sent, IN PLACE: the new blocks as `blocks` OR as a form + values (`preset` + `values`) OR (story 5245) a `patch` of one progress line — exactly one of the three."""
 
     conversation_id: str
     message_id: str = Field(description="보낸 카드(블록이 든 글)의 id — send_chat_message의 응답 id.")
@@ -527,13 +545,25 @@ class UpdateChatMessageInput(SprintableInput):
     )
     preset: str | None = Field(default=None, description="틀 이름(기본 틀 또는 조직 틀 org.<이름>) — `sprintable_list_chat_presets`의 틀. `values`와 같이 준다(blocks와는 둘 중 하나). 깨진 조직 틀이면 카드가 글로 바뀌고 응답에 preset_degraded.reason이 온다.")
     values: dict | None = Field(default=None, description="`preset`의 칸 값 — send_chat_message의 values와 같다.")
+    patch: list[ProgressItemPatchInput] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=20,
+        description="진행 카드의 «한 줄만» 고치기(카드를 다시 보내지 않는다): [{block, item, status? · percent? · detail?}] — block = 블록 번호 · item = 그 안 항목 번호(둘 다 0부터) · 최대 20개. blocks · preset과는 같이 못 준다. 카드의 나머지는 그대로이고, 번호가 없거나 진행 블록이 아니면 422. 사람이 답한 블록은 어차피 안 건드린다.",
+    )
 
     @model_validator(mode="after")
     def _exactly_one_way(self) -> "UpdateChatMessageInput":
+        if self.patch is not None:
+            if self.blocks is not None or self.preset is not None or self.values is not None:  # (an empty list / empty name is still «also sent» — it would be dropped from the payload and the patch applied instead of refused)
+                raise ValueError("patch는 blocks · preset · values와 같이 보낼 수 없습니다(셋 중 하나).")
+            if not self.patch:
+                raise ValueError("patch는 한 개 이상이어야 합니다.")
+            return self
         if self.preset and self.blocks:
             raise ValueError("blocks와 preset은 같이 보낼 수 없습니다(둘 중 하나).")
         if not self.preset and not self.blocks:
-            raise ValueError("blocks 또는 preset(+values) 중 하나는 있어야 합니다.")
+            raise ValueError("blocks · preset(+values) · patch 중 하나는 있어야 합니다.")
         if self.values is not None and not self.preset:
             raise ValueError("values는 preset과 함께 줍니다.")
         return self
@@ -541,9 +571,12 @@ class UpdateChatMessageInput(SprintableInput):
 
 async def update_chat_message(args: UpdateChatMessageInput) -> list[TextContent]:
     """내가 보낸 블록 카드를 같은 자리에서 갱신(진행 보고 · PR처럼 이어지는 카드) — 새 글을 쌓지 않고, 깨움 · 알림도 다시 내지 않는다. 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다.
-    사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409). 글을 비워 보낸 카드의 요약 글은 새 블록 따라 서버가 다시 채운다."""
+    사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409). 글을 비워 보낸 카드의 요약 글은 새 블록 따라 서버가 다시 채운다.
+    진행 카드에서 한 줄만 움직이면 카드를 다시 보내지 말고 `patch`(블록 번호 · 항목 번호 + status · percent · detail)를 준다 — 나머지는 서버가 저장된 카드에서 읽는다."""
     try:
         payload: dict = {}
+        if args.patch is not None:
+            payload["patch"] = [one.model_dump(exclude_none=True) for one in args.patch]
         if args.blocks:
             payload["blocks"] = args.blocks
         if args.preset:
