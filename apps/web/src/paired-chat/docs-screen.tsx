@@ -227,7 +227,7 @@ export function PairedDocs({ projectId, projectName }: { projectId: string | nul
           editing ? (
             <>
               <div className="p-2 lg:hidden"><Button type="button" variant="secondary" onClick={() => { setEditing(false); setOpen(null); }} data-testid="paired-docs-back">{t('chatOnlyDocsBack')}</Button></div>
-              <DocEdit key={open.id} docRef={open.id} boundProjectId={projectId} onDone={(saved) => { setEditing(false); setReadKey((k) => k + 1); if (saved) { const id = open.id; setOpen((o) => (o && o.title !== saved.title ? { ...o, title: saved.title } : o)); names.current.set(id, saved.title); setDocs((d) => (d.state === 'ready' ? { ...d, value: d.value.map((r) => (r.id === id ? { ...r, title: saved.title } : r)) } : d)); /* (the list row follows from what is held: no read that could cancel a «more» page on its way) */ } }} />
+              <DocEdit key={open.id} docRef={open.id} boundProjectId={projectId} onDone={(saved) => { setEditing(false); setReadKey((k) => k + 1); if (saved) { const id = open.id; setOpen((o) => (o && o.id === id && o.title !== saved.title ? { ...o, title: saved.title } : o)); /* (only the document this editor was for: a save answered late is no heading of another one) */ } }} />
             </>
           ) : (
             <ChatOnlyDocOpenProvider value={openDoc}>

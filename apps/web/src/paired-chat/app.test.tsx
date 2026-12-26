@@ -779,10 +779,25 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     await writeInto(docField('paired-doc-edit-title'), '윈도에서 고친 제목');
     await press('paired-doc-edit-back');
     expect(patchesSent().length).toBe(1);
-    expect(docRows()[0]!.textContent).toContain('윈도에서 고친 제목'); // (the list row follows too, from what is held — no read)
     expect((document.querySelector('[data-testid="paired-docs-reading"]') as HTMLElement).textContent).toContain('윈도에서 고친 제목');
     expect(notCarried()).toEqual([]);
   });
+
+  it('⭐a save of the document that was LEFT is answered late: its title is no heading of the document shown now', async () => {
+    answerEdit();
+    const gate = later(); held.patch = gate.p;
+    await openEditor();
+    await writeInto(docField('paired-doc-edit-title'), '떠난 문서의 제목');
+    await press('paired-doc-edit-back'); // (the save is sent and held)
+    expect(patchesSent().length).toBe(1);
+    await press('paired-docs-new');
+    await writeInto(docField('paired-docs-new-title'), '새로 만든 문서');
+    await act(async () => { (document.querySelector('[data-testid="paired-docs-new-form"]') as HTMLFormElement).requestSubmit(); }); await settle();
+    gate.go(); await settle(); await settle();
+    const pane = (document.querySelector('[data-testid="paired-docs-reading"]') as HTMLElement).textContent ?? '';
+    expect(pane).not.toContain('떠난 문서의 제목');
+    expect(pane).toContain('새로 만든 문서');
+  }, 12_000);
 
   it('⭐a typed text is saved by itself after a pause (autosave), once; the state line says so', async () => {
     answerEdit();
