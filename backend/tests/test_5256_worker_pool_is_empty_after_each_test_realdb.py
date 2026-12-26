@@ -95,3 +95,21 @@ async def test_05_a_cleanup_that_raises_does_not_replace_the_failure_of_the_test
     with pytest.raises(AssertionError, match="the test's own failure") as caught:
         await wrapped()
     assert any("dispose failed" in note for note in caught.value.__notes__)
+
+
+async def test_06_a_failure_that_refuses_a_note_is_still_the_one_that_is_raised():
+    """An exception whose `__notes__` is not a list refuses `add_note` (TypeError); that refusal must not replace the failure of the test, nor the cleanup's error replace it."""
+    from tests.conftest import _in_test_loop
+
+    class _Stubborn(Exception):
+        __notes__ = ()
+
+    async def failing_test():
+        raise _Stubborn("the test's own failure")
+
+    async def cleanup_that_raises():
+        raise RuntimeError("dispose failed")
+
+    wrapped = _in_test_loop(failing_test, cleanup_that_raises, "__story_5256_mark__")
+    with pytest.raises(_Stubborn):
+        await wrapped()

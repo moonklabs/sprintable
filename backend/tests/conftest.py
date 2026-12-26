@@ -33,6 +33,7 @@ list_stories(...)`처럼 **직접 호출**하는 테스트가 흔한데(HTTP 왕
 시점에 거치는 자리라, 여기 적어야 «다음 사람도» 읽는다.
 """
 import ast
+import contextlib
 import functools
 import inspect
 import json
@@ -785,7 +786,8 @@ def _in_test_loop(test_fn, after, mark: str):
                 await after()
             except (pytest.fail.Exception, Exception) as cleanup:
                 # story 5256 — a cleanup that raises (a pool whose dispose fails) neither replaces the test's own failure nor vanishes: it is attached to it as a note
-                original.add_note(f"cleanup after the failure also raised: {cleanup!r}")
+                with contextlib.suppress(Exception):  # an exception whose `__notes__` is not a list refuses a note; that must not replace the failure either
+                    original.add_note(f"cleanup after the failure also raised: {cleanup!r}")
             raise
         await after()
         return result
