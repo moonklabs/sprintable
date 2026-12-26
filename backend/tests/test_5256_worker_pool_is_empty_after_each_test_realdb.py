@@ -78,3 +78,20 @@ async def test_04_a_pool_that_fails_to_dispose_does_not_leave_the_pools_after_it
     with pytest.raises(RuntimeError, match="dispose failed"):
         await settle_global_background_work()
     assert worker.calls == 1
+
+
+async def test_05_a_cleanup_that_raises_does_not_replace_the_failure_of_the_test_itself_and_is_not_lost():
+    """The wrapper that runs the cleanup as the last step of an anyio test: when the test already failed, that failure is the one that reaches the report, whatever the cleanup does,
+    and what the cleanup raised stays with it as a note (not swallowed without a trace)."""
+    from tests.conftest import _in_test_loop
+
+    async def failing_test():
+        raise AssertionError("the test's own failure")
+
+    async def cleanup_that_raises():
+        raise RuntimeError("dispose failed")
+
+    wrapped = _in_test_loop(failing_test, cleanup_that_raises, "__story_5256_mark__")
+    with pytest.raises(AssertionError, match="the test's own failure") as caught:
+        await wrapped()
+    assert any("dispose failed" in note for note in caught.value.__notes__)

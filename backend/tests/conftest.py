@@ -780,11 +780,12 @@ def _in_test_loop(test_fn, after, mark: str):
     async def run(*args, **kwargs):
         try:
             result = await test_fn(*args, **kwargs)
-        except BaseException:
+        except BaseException as original:
             try:
                 await after()
-            except pytest.fail.Exception:
-                pass
+            except (pytest.fail.Exception, Exception) as cleanup:
+                # story 5256 — a cleanup that raises (a pool whose dispose fails) neither replaces the test's own failure nor vanishes: it is attached to it as a note
+                original.add_note(f"cleanup after the failure also raised: {cleanup!r}")
             raise
         await after()
         return result
