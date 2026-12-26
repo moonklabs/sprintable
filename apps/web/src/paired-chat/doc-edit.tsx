@@ -55,7 +55,7 @@ async function readDoc(ref: string, bound: string | null): Promise<Loaded | 'for
   return { id: d.id, slug: p.slug, projectId: p.projectId, title: d.title, content: d.content, updatedAt: d.updated_at, format: d.content_format };
 }
 
-export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; boundProjectId: string | null; onDone: () => void }) {
+export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; boundProjectId: string | null; onDone: (saved?: { title: string }) => void }) {
   const t = useTranslations('chats');
   const tDocs = useTranslations('docs');
   const [format, setFormat] = useState<Format>('markdown');
@@ -218,7 +218,7 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
   const back = async () => {
     if (docRefd.current && dirty() && !HARD.has(statusRef.current)) await save();
     if (docRefd.current && dirty() && !armed.current) { armed.current = true; return; }
-    onDone();
+    onDone(dirty() ? undefined : { title: savedRef.current.title }); // (story 5228: what is saved is what the reading pane's heading shows next — a draft that is kept is not)
   };
 
   if (phase.k === 'loading') return null;
@@ -227,7 +227,7 @@ export function DocEdit({ docRef, boundProjectId, onDone }: { docRef: string; bo
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="paired-doc-edit-format">
         <Banner tone="note">{t('chatOnlyDocEditOtherFormat')}</Banner>
-        <div><Button type="button" variant="secondary" onClick={onDone}>{t('chatOnlyDocEditBack')}</Button></div>
+        <div><Button type="button" variant="secondary" onClick={() => onDone()}>{t('chatOnlyDocEditBack')}</Button></div>
       </div>
     );
   }
