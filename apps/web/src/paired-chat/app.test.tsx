@@ -776,12 +776,10 @@ describe('[SID:5228] AC7 the documents screen writes (title + Markdown text)', (
     answerEdit();
     await openEditor();
     expect((document.querySelector('[data-testid="paired-docs-reading"]') as HTMLElement).textContent).not.toContain('윈도에서 고친 제목');
-    const listReads = () => asked.filter((x) => x.url.startsWith(`/api/docs?project_id=${ME.project_id}&limit=`)).length;
-    const before = listReads();
     await writeInto(docField('paired-doc-edit-title'), '윈도에서 고친 제목');
     await press('paired-doc-edit-back');
     expect(patchesSent().length).toBe(1);
-    expect(listReads()).toBe(before + 1); // (the list is read again quietly: its row follows too)
+    expect(docRows()[0]!.textContent).toContain('윈도에서 고친 제목'); // (the list row follows too, from what is held — no read)
     expect((document.querySelector('[data-testid="paired-docs-reading"]') as HTMLElement).textContent).toContain('윈도에서 고친 제목');
     expect(notCarried()).toEqual([]);
   });
