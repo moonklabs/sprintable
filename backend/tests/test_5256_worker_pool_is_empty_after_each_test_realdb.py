@@ -54,3 +54,27 @@ async def test_03_a_read_pool_of_its_own_is_emptied_by_the_same_teardown(monkeyp
     monkeypatch.setattr(database, "read_engine", own)
     await settle_global_background_work()
     assert own.disposed == 1
+
+
+async def test_04_a_pool_that_fails_to_dispose_does_not_leave_the_pools_after_it_full(monkeypatch):
+    """One pool that raises on `dispose` must not skip the ones after it: the others are still emptied, then the first error is raised (not hidden)."""
+    from app.core import database
+    from tests.conftest import settle_global_background_work
+
+    class _Pool:
+        def __init__(self, fail_first: bool):
+            self.fail_first = fail_first
+            self.calls = 0
+
+        async def dispose(self):
+            self.calls += 1
+            if self.fail_first and self.calls == 1:
+                raise RuntimeError("dispose failed")
+
+    first = _Pool(fail_first=True)
+    worker = _Pool(fail_first=False)
+    monkeypatch.setattr(database, "engine", first)
+    monkeypatch.setattr(database, "worker_engine", worker)
+    with pytest.raises(RuntimeError, match="dispose failed"):
+        await settle_global_background_work()
+    assert worker.calls == 1

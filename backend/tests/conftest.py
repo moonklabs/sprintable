@@ -751,13 +751,21 @@ async def settle_global_background_work(timeout: float | None = None) -> None:
                 break
             await asyncio.wait(pending, timeout=remaining)
     finally:
-        await _global_engine.dispose()
         # story 5256 — EVERY pool of the app is emptied, not the first one only: a pooled asyncpg connection is bound to the loop that opened it, and one left in `worker_engine`
         # (test_5120 uses it) broke the first later test that connected through it (test_5226 · «got Future attached to a different loop») whenever a shard put the two together.
         # `read_engine` is the same object as the global engine unless a read replica is configured — then it is a pool of its own and is emptied too.
-        await _worker_engine.dispose()
+        # Each pool is emptied on its own: one that raises does not leave the ones after it full; the first error is raised once all of them have been tried.
+        pools = [_global_engine, _worker_engine]
         if _read_engine is not _global_engine:
-            await _read_engine.dispose()
+            pools.append(_read_engine)
+        errors: list[Exception] = []
+        for pool in pools:
+            try:
+                await pool.dispose()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise errors[0]
 
 
 async def _dispose_global_engine() -> None:
