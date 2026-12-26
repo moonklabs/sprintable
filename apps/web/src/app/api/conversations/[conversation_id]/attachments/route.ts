@@ -8,9 +8,10 @@ import { backendFetch } from '@/lib/backend-fetch';
 import { fastapiBaseUrl } from '@/lib/fastapi-url';
 import { ATTACHMENT_NEEDS_PROJECT } from '@/lib/chat-attachment-error';
 import { gatewayBearer, gatewayUpstreamHeaders } from '@/lib/gateway-token';
+import { ATTACHMENT_MAX_BYTES } from '@/lib/attachment-limit';
 
 // BE _MAX_ATTACHMENT_SIZE 정합 (conversations.py)
-const MAX_ATTACHMENT_SIZE = 100 * 1024 * 1024; // 100MB
+const MAX_ATTACHMENT_SIZE = ATTACHMENT_MAX_BYTES; // 100MB (src/lib/attachment-limit.ts — the web server's request limit comes from the same number, story 5263)
 const FASTAPI_URL = () => fastapiBaseUrl();
 
 // chat-attach: 파일을 서버사이드에서 GCS로 업로드하고 메시지 첨부 메타({url,name,content_type,size})를 돌려준다.

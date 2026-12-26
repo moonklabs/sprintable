@@ -1,10 +1,11 @@
 /** story 5232 C — the words between the page and the app that saves a received file (the app's side is `desktop-electron` / the phone's; the page's is attachment-pieces.ts). One place holds the numbers and the shapes. */
+import { ATTACHMENT_MAX_BYTES } from '@/lib/attachment-limit';
 
 /** a piece of the original bytes — the same number as the server's `PIECE_BYTES` (backend/app/services/chat_attachment_service.py): a file of 100 MB is 147 pieces, each answer under the 1 MiB of an answer */
 export const PIECE_BYTES = 700 * 1024;
 
 /** the most a file may be: the main computer's own 100 MB (backend `HUMAN_ATTACHMENT_MAX_BYTES`) — a page never takes a file that says it is more, whatever the answer claims */
-export const FILE_MAX_BYTES = 100 * 1024 * 1024;
+export const FILE_MAX_BYTES = ATTACHMENT_MAX_BYTES; // (story 5263: the one place of the attachment limit — src/lib/attachment-limit.ts; the app's own `received-files.ts` keeps its mirror, pinned by the app's tests)
 
 /** what piece 0 tells about the whole file */
 export interface PieceAnswer { name: string; contentType: string; size: number; of: number; sum: string }
