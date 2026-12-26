@@ -118,3 +118,16 @@ def test_the_schema_a_client_reads_says_what_the_validator_enforces_for_patch():
     assert (array["minItems"], array["maxItems"]) == (1, 20)
     entry = UpdateChatMessageInput.model_json_schema()["$defs"]["ProgressItemPatchInput"]
     assert entry["additionalProperties"] is False and "project_id" not in entry["properties"]
+
+
+def test_the_schema_of_one_patch_entry_says_it_needs_a_change_field_that_is_not_null():
+    """An entry with only `block` and `item` is refused by the validator («status · percent · detail 중 하나»); the schema must say so too, or a client builds a call that can only fail."""
+    entry = UpdateChatMessageInput.model_json_schema()["$defs"]["ProgressItemPatchInput"]
+    needs = {tuple(b["required"]): b["properties"] for b in entry["anyOf"]}
+    assert set(needs) == {("status",), ("percent",), ("detail",)}
+    assert needs[("status",)]["status"] == {"type": "string"}
+    assert needs[("percent",)]["percent"] == {"type": "integer"}
+    assert needs[("detail",)]["detail"] == {"type": "string"}
+    for bare in ({"block": 0, "item": 0}, {"block": 0, "item": 0, "status": None}):
+        with pytest.raises(ValueError):
+            UpdateChatMessageInput(conversation_id="c", message_id="m", patch=[bare])

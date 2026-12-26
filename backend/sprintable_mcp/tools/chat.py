@@ -519,7 +519,17 @@ async def send_chat_message(args: SendChatInput) -> list[TextContent]:
 class ProgressItemPatchInput(BaseModel):
     """story 5245 (AC3) — ONE change to ONE line of a progress card you already sent. A plain model, NOT `SprintableInput`: that base carries the tool-level `project_id`, which would ride inside an entry the server refuses."""
 
-    model_config = ConfigDict(extra="forbid")
+    # the validator below wants at least one of the three change fields, NOT null; the schema a client builds its call from says the same (a key that is present and not null)
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "anyOf": [
+                {"required": ["status"], "properties": {"status": {"type": "string"}}},
+                {"required": ["percent"], "properties": {"percent": {"type": "integer"}}},
+                {"required": ["detail"], "properties": {"detail": {"type": "string"}}},
+            ]
+        },
+    )
 
     block: int = Field(ge=0, description="카드 안 블록 번호(0부터). 진행(progress) 블록이어야 한다.")
     item: int = Field(ge=0, description="그 진행 블록 안 항목 번호(0부터).")
