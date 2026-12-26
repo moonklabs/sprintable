@@ -44,7 +44,7 @@ def test_every_word_the_client_adds_is_accepted_beside_blocks_and_beside_a_form(
 
 def test_the_context_words_are_not_carried_on():
     req = UpdateMessageRequest(blocks=BLOCKS, **WORDS)
-    assert req.model_dump() == {"blocks": BLOCKS, "preset": None, "values": None}
+    assert req.model_dump() == {"blocks": BLOCKS, "preset": None, "values": None, "patch": None}  # (story 5245 AC3: `patch` is the one new field — still no context word in the dump)
     assert req.model_dump(exclude_unset=True) == {"blocks": BLOCKS}
 
 

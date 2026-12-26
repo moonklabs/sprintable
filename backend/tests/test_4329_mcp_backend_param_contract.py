@@ -34,7 +34,8 @@ INPUT_OVERRIDES: dict[str, dict[str, typing.Any]] = {
     # story 5066 (K5c-3): `corrects` is the id of an EARLIER message of the sender (a UUID): the probe's sample text is not one — it is left out here and proved by the real-DB tests of the correction (test_5066_chat_correct_realdb.py)
     "sprintable_send_chat_message": {"attachments": None, "blocks": [{"type": "divider"}], "preset": None, "values": None, "corrects": None},
     # story 5066 (K5c): an update is blocks OR a form — the probe fills every field, so it is told to send blocks (the form way is a scenario below)
-    "sprintable_update_chat_message": {"blocks": [{"type": "divider"}], "preset": None, "values": None},
+    # story 5245 (AC3): a third way — a one-line `patch` of a progress card (a scenario below); the probe fills every field, so it sends blocks here
+    "sprintable_update_chat_message": {"blocks": [{"type": "divider"}], "preset": None, "values": None, "patch": None},
     # story #4846: a project filter and `only_without_project` are two ways to ask — the probe fills every field, so it is told to ask the first way (the second is a scenario below)
     "sprintable_list_conversations": {"only_without_project": False},
     # story #4581: media_manifest is a list of objects the server validates (site_posts.py) — an empty list stands for it · lang has min_length 2
@@ -57,7 +58,10 @@ INPUT_OVERRIDES: dict[str, dict[str, typing.Any]] = {
 EXTRA_SCENARIOS: dict[str, list[dict[str, typing.Any]]] = {
     # story 5066 (K5): the other way to send — a form name + its values (the server spreads it into blocks)
     "sprintable_send_chat_message": [{"preset": "progress_report", "values": {"title": "t", "items": [{"label": "a", "status": "done"}]}, "blocks": None}],
-    "sprintable_update_chat_message": [{"preset": "progress_report", "values": {"title": "t", "items": [{"label": "a", "status": "done"}]}, "blocks": None}],
+    "sprintable_update_chat_message": [
+        {"preset": "progress_report", "values": {"title": "t", "items": [{"label": "a", "status": "done"}]}, "blocks": None},
+        {"patch": [{"block": 0, "item": 0, "status": "done", "percent": 50, "detail": "x"}], "blocks": None, "preset": None, "values": None},  # story 5245 (AC3): every key of one patch entry is read by the route
+    ],
     "sprintable_create_spec_pin": [{"anchor_type": "node", "node_id": U, "anchor_x": None, "anchor_y": None}],
     # story #4846: the other way to ask — the rooms without a project (`project_id=none` on the wire)
     "sprintable_list_conversations": [{"project_id": None, "only_without_project": True, "include_agent_conversations": False}],

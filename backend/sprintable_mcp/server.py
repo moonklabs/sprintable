@@ -1027,7 +1027,7 @@ _TOOL_DEFS: list[tuple] = [
      ListConversationsInput, list_conversations),
     ("sprintable_update_chat_message",
      "[조직] 내가 보낸 블록 카드를 같은 자리에서 갱신 — 진행 보고 · PR처럼 이어지는 카드를 새 글로 쌓지 않고 고친다(깨움 · 알림 없음 · 카드에 «업데이트됨 · 시각 · n번째»). 새 블록은 blocks로, 또는 틀 이름 + 값(preset · values)으로"
-     " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
+     " 준다(둘 중 하나 · send_chat_message와 같은 규칙). 진행 카드의 «한 줄만» 움직일 땐 카드를 다시 보내지 말고 patch로 준다 — [{block, item, status 또는 percent 또는 detail}] (번호는 0부터 · blocks · preset과는 같이 못 줌). 내가 보낸 글만 · 블록이 든 글만 · 지운 글은 안 된다. 사람이 이미 답한 선택지 블록은 그 자리 · 그 모양 그대로 둬야 통과(아니면 409).",
      UpdateChatMessageInput, update_chat_message),
     ("sprintable_list_chat_presets",
      "[조직] 채팅으로 보낼 수 있는 틀(preset) 목록 — 진행 보고 · PR · 결정 요청처럼 «이름 + 값»만 보내면 서버가 카드 블록으로 펼친다. 기본 틀에 더해 이 조직의 관리자가 만든 틀(이름이 org.로 시작)도 나온다."

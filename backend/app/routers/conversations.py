@@ -3223,6 +3223,27 @@ async def answer_message_block(
     return {"id": str(msg.id), "block_index": block_index, "answer": answer, "line_id": str(line.id)}
 
 
+from app.services.chat_blocks import MAX_ITEM_DETAIL, MAX_PROGRESS_ITEMS  # noqa: E402 — the patch model's limits ARE the card's limits (one number, not a copy)
+
+
+class ProgressItemPatch(BaseModel):
+    """story 5245 (AC3) — ONE change to ONE item of a progress card the agent already sent: where (`block` = the block's number, `item` = the item's number in it) and what (`status` · `percent` · `detail` — at least one).
+    Nothing else of the card can be reached from here (not a label · not a ref · not another block type): the rest of the card is read from the stored message, so a long card is not sent again to move one line."""
+
+    model_config = ConfigDict(extra="forbid")
+    block: int = Field(ge=0)
+    item: int = Field(ge=0)
+    status: Literal["pending", "active", "done", "blocked"] | None = None
+    percent: int | None = Field(default=None, ge=0, le=100, strict=True)
+    detail: str | None = Field(default=None, max_length=MAX_ITEM_DETAIL)
+
+    @model_validator(mode="after")
+    def _says_something(self) -> "ProgressItemPatch":
+        if self.status is None and self.percent is None and self.detail is None:
+            raise ValueError("a patch names at least one of status · percent · detail")
+        return self
+
+
 class UpdateMessageRequest(BaseModel):
     """story 5066 (K5c-2) — the body of an UPDATE of a card an agent already sent: the new blocks, as `blocks` OR as a form + values (`preset` + `values`) — exactly one of the two. Nothing else can be changed through it (not the words, not the room)."""
 
@@ -3230,6 +3251,8 @@ class UpdateMessageRequest(BaseModel):
     blocks: list[dict] | None = None
     preset: str | None = None
     values: dict | None = None
+    # story 5245 (AC3): move ONE line of a progress card without sending the card again — `patch` is read against the blocks stored on the message and the result goes through the SAME checks as a whole new card
+    patch: list[ProgressItemPatch] | None = Field(default=None, min_length=1, max_length=MAX_PROGRESS_ITEMS)
     # story 5241 — the MCP client puts its own key's context on EVERY PATCH body (api_client: project_id · org_id · created_by), so `sprintable_update_chat_message` answered 422 «Extra inputs are not permitted» on EVERY call
     # (the same hole story 5034 closed on `ShowCardRequest`). Accepted here only so that call is not a 422 — never read, never stored: who the agent is and which org / room it works in come from its key and the route,
     # not from the body. Any OTHER extra word is still refused.
@@ -3251,11 +3274,15 @@ class UpdateMessageRequest(BaseModel):
 
     @model_validator(mode="after")
     def _exactly_one_way(self) -> "UpdateMessageRequest":
+        if self.patch is not None:
+            if self.blocks is not None or self.preset is not None or self.values is not None:
+                raise ValueError("send `patch` alone — not with blocks, a preset or values")
+            return self
         if self.preset is None:
             if self.values is not None:
                 raise ValueError("values needs a preset (the form name)")
             if not self.blocks:
-                raise ValueError("blocks or a preset with values is required")
+                raise ValueError("blocks, a preset with values, or a patch is required")
             return self
         if self.blocks:
             raise ValueError("send either blocks or a preset with values — not both")
@@ -3298,6 +3325,34 @@ def _answered_block_indexes(answers: object) -> list[int] | None:
     return out
 
 
+def _apply_progress_patch(old_blocks: list[dict], patch: list[ProgressItemPatch]) -> list[dict]:
+    """story 5245 (AC3) — the stored blocks with the patched items changed, ready to go through the SAME checks as a whole new card (`_resolve_agent_blocks`). A copy: the stored blocks are never touched here.
+    Only a `progress` block's item can be named; a number that is not there is a 422 naming it (nothing is guessed, nothing is skipped). `detail` empty clears the item's detail line. Applied in order, so two patches of one item: the last wins."""
+    import copy
+
+    out = copy.deepcopy(old_blocks)
+    for n, one in enumerate(patch):
+        if one.block >= len(out):
+            raise HTTPException(status_code=422, detail=f"patch[{n}]: this card has {len(out)} block(s), there is no block {one.block}")
+        block = out[one.block]
+        if block.get("type") != "progress":
+            raise HTTPException(status_code=422, detail=f"patch[{n}]: block {one.block} is a {block.get('type')} block — only a progress block has items to patch")
+        items = block["items"]
+        if one.item >= len(items):
+            raise HTTPException(status_code=422, detail=f"patch[{n}]: block {one.block} has {len(items)} item(s), there is no item {one.item}")
+        item = items[one.item]
+        if one.status is not None:
+            item["status"] = one.status
+        if one.percent is not None:
+            item["percent"] = one.percent
+        if one.detail is not None:
+            if one.detail.strip():
+                item["detail"] = one.detail
+            else:
+                item.pop("detail", None)
+    return out
+
+
 @router.patch("/{conversation_id}/messages/{message_id}", status_code=200)
 async def update_message(
     conversation_id: uuid.UUID,
@@ -3311,6 +3366,7 @@ async def update_message(
 
     - **who**: only the AGENT that sent the message (the read gate first — a person who left the room gets the same 403 as for a delete — then the owner check). A person, another agent: 403. The new blocks are an agent's words, checked by the
       SAME rules as a send (`_resolve_agent_blocks`: the closed vocabulary · the limits · every object checked against the sender's own rights · a form spread in the organisation's language, a refusal naming the value).
+    - **one line only (story 5245 AC3)**: `patch` = [{block, item, status · percent · detail}] moves single lines of a PROGRESS card without sending it again — the stored card is read, only the named items change, and the result goes through the checks below exactly as a whole new card does (`blocks` · a form · `patch`: exactly one).
     - **what**: a message that carries blocks and is not deleted (404 for a deleted one · 422 for a message without blocks). The blocks are replaced WHOLE (and `preset`: the form's name when sent as a form, else none); the words are rewritten with the
       new blocks' summary only when they were the SERVER's summary (`summary_filled`, or the old summary's exact words) — an agent's own words are kept.
     - **answers stay true**: a person's answer is kept by the NUMBER of the block (`msg_metadata.block_answers`, story 5062). A block that has an answer must stay exactly where it is and exactly as it is — else 409 — so an answer can never land on another block or
@@ -3341,7 +3397,10 @@ async def update_message(
         raise HTTPException(status_code=422, detail="This message carries no blocks to update")
     locale = await resolve_org_locale(db, org_id)
     _degraded: list[str] = []
-    new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=body.blocks, preset=body.preset, values=body.values, locale=locale, degraded=_degraded)
+    if body.patch is not None:  # story 5245 (AC3): the new card = the stored one with the named items changed — then exactly the checks of a whole new card (vocabulary · limits · refs the SENDER may see)
+        new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=_apply_progress_patch(old_blocks, body.patch), preset=None, values=None, locale=locale, degraded=_degraded)
+    else:
+        new_blocks, _origin = await _resolve_agent_blocks(db, org_id=org_id, sender=member, blocks=body.blocks, preset=body.preset, values=body.values, locale=locale, degraded=_degraded)
 
     answered = _answered_block_indexes((msg.msg_metadata or {}).get("block_answers"))
     if answered is None or any(i < 0 or i >= len(old_blocks) or i >= len(new_blocks) or new_blocks[i] != old_blocks[i] for i in answered):
