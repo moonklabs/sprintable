@@ -40,7 +40,8 @@ def test_the_content_argument_opens_with_the_words():
 
 def test_the_send_tool_description_opens_with_the_same_words():
     doc = _doc("sprintable_send_chat_message")
-    assert doc.startswith("[조직] " + WORDS), doc[:120]
+    # (story 5242 AC4: the one sentence about asking a person for values with a form card now comes first, right after the tag — the report words follow it)
+    assert "[조직] " + WORDS not in doc[:20] and WORDS in doc[:400], doc[:120]
 
 
 def test_the_older_words_after_them_are_kept():
