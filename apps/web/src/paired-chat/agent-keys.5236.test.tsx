@@ -11,6 +11,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ko from '../../messages/ko.json';
+import en from '../../messages/en.json';
 
 vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
@@ -119,7 +120,7 @@ describe('make a key', () => {
     expect(Math.max(...at) - Math.min(...at)).toBeLessThanOrEqual(KEY_ASK_WINDOW_MS + KEY_POLL_MS);
     expect(q('paired-agent-keys-waiting')).toBeNull();
     expect(q('paired-agent-keys-notice')?.textContent).toContain('폰에서 승인하지 않았거나 시간이 지났어요');
-    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('만들어졌을 수');
+    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('발급됐을 수');
   });
 
   it('⭐ a «later» answer\'s own time is followed (the next asking is not before it), and a lost answer ends as «the key may have been made», never as a plain «no»', async () => {
@@ -137,7 +138,7 @@ describe('make a key', () => {
     await tick(15_000); expect(writes().length).toBe(2); // (6 s + 15 s < 6 s + 20 s: still waiting)
     await tick(6_000); expect(writes().length).toBe(3);
     await tick(3 * 60_000);
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
   });
 
   it('⭐ it stops asking at once: [그만두기] · the window hidden · the card gone', async () => {
@@ -246,7 +247,7 @@ describe('the plaintext key', () => {
 });
 
 describe('end a key · refusals', () => {
-  it('⭐ ending a key is two rounds too: the key id in the path, the handle in the query, only after the person said «끄기 요청» — and the list is read again', async () => {
+  it('⭐ ending a key is two rounds too: the key id in the path, the handle in the query, only after the person said «무효화 요청» — and the list is read again', async () => {
     respond = (a) => {
       if (a.method === 'GET') return json({ data: [keyRow] });
       return a.url.includes('request_handle=') ? json({ data: { ok: true } }) : needs();
@@ -254,11 +255,11 @@ describe('end a key · refusals', () => {
     await mount();
     await press('paired-agent-keys-end');
     expect(writes().length).toBe(0); // (a question first)
-    await confirm('끄기 요청');
+    await confirm('무효화 요청');
     expect(q('paired-agent-keys-number')?.textContent).toBe('확인 번호 4821');
     await tick(KEY_POLL_MS + 100);
     expect(writes().map((w) => `${w.method} ${w.url}`)).toEqual([`DELETE /api/agents/${AGENT}/api-key/${KEY_ID}`, `DELETE /api/agents/${AGENT}/api-key/${KEY_ID}?request_handle=${HANDLE}`]);
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('키를 껐어요');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키를 무효화했어요');
     expect(asked.filter((a) => a.method === 'GET').length).toBeGreaterThanOrEqual(2);
     expect(notCarried()).toEqual([]);
   });
@@ -266,7 +267,7 @@ describe('end a key · refusals', () => {
   it('a connection that may not (the server\'s word) is told in plain words and gets no form; too many requests and an unknown failure have their own words', async () => {
     respond = () => json({ error: { code: 'secret_op_forbidden' } }, 403);
     await mount();
-    expect(document.body.textContent).toContain('이 컴퓨터로는 키를 만들거나 끌 수 없어요');
+    expect(document.body.textContent).toContain('이 컴퓨터로는 키를 발급하거나 무효화할 수 없어요');
     expect(q('paired-agent-keys-form')).toBeNull();
     respond = (a) => (a.method === 'GET' ? json({ data: [] }) : json({ error: { code: 'secret_op_rate_limited' } }, 429));
     await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
@@ -300,7 +301,7 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     expect(document.getElementById('paired-agent-keys-value')).toBeNull();
     expect(document.documentElement.outerHTML).not.toContain(SECRET);
     expect(q('paired-agent-keys-waiting')).toBeNull(); // (stopping while the body is read ends the job at once, and says the key may have been made — it does not stay «waiting» and does not show a key)
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
   });
 
   it('⭐ the window hidden while the key\'s body is being read drops the key too (it is not shown while hidden)', async () => {
@@ -372,8 +373,8 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await mount();
     const rows = [...document.querySelectorAll('[data-testid="paired-agent-keys-row"]')].map((r) => r.textContent);
     expect(rows.length).toBe(2); expect(rows.join(' ')).not.toContain('sk-old');
-    expect(document.body.textContent).toContain('새 키를 만들면 지금 쓰는 키는 모두 꺼져요');
-    expect([...document.querySelectorAll('[data-testid="paired-agent-keys-end"]')].map((b) => b.getAttribute('aria-label'))).toEqual(['키 1번(sk-abc123...) 끄기', '키 2번(sk-two222...) 끄기']);
+    expect(document.body.textContent).toContain('새 키를 발급하면 지금 쓰는 키는 모두 무효화돼요');
+    expect([...document.querySelectorAll('[data-testid="paired-agent-keys-end"]')].map((b) => b.getAttribute('aria-label'))).toEqual(['키 1번(sk-abc123...) 무효화', '키 2번(sk-two222...) 무효화']);
     respond = () => json({ data: [dead] });
     await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
     expect(q('paired-agent-keys-empty')).not.toBeNull();
@@ -404,7 +405,7 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50); });
     expect(q('paired-agent-keys-waiting')).toBeNull();
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요'); // (a try was out: the stronger word wins over «the window was hidden»)
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요'); // (a try was out: the stronger word wins over «the window was hidden»)
   });
 
   it('⭐ the first request and a try that is still out when [그만두기] is pressed do not hold the job; a try that was out is told as «may have been done», a stop between two tries is silent', async () => {
@@ -423,21 +424,21 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-stop');
     expect(q('paired-agent-keys-waiting')).toBeNull();
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
     // between two tries: silent
     respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? notYet() : needs());
     await press('paired-agent-keys-make');
     await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-stop');
     expect(q('paired-agent-keys-notice')?.textContent).toContain('그만뒀어요'); // (the request of round 1 may be on the phone: told it needs no answer — and NOT «may have been made»)
-    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('만들어졌을 수');
+    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('발급됐을 수');
     // a lost answer earlier, then stopped between two tries: still «may have been made»
     let n = 0;
     respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? (n += 1) === 1 ? json({ error: { code: 'later' } }, 503) : notYet() : needs());
     await press('paired-agent-keys-make');
     await tick(KEY_POLL_MS + 100); // (the first try got «later»: its answer says nothing about what the server did)
     await press('paired-agent-keys-stop');
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
   });
 
   it('a list whose body never ends is a failed read with a retry (not a card that loads for ever)', async () => {
@@ -606,5 +607,32 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await press('paired-agent-keys-done');
     await tick(100);
     expect(holds).toBe('');
+  });
+
+  it('⭐ one word for one thing: the keys screen says 발급 / 무효화 (as the settings screen does) — never 만들 / 끄기 / 꺼 — and the same in English (generate / revoke)', () => {
+    const own = (m: object): string[] => Object.entries(m).filter(([k, v]) => k.startsWith('chatOnlyAgentKeys') && typeof v === 'string').map(([, v]) => v as string);
+    const koWords = own(ko.chats);
+    const enWords = own(en.chats);
+    expect(koWords.length).toBeGreaterThan(20);
+    expect(koWords.filter((w) => /끄기|끌 |꺼|껐|끈|만들/.test(w))).toEqual([]);
+    expect(enWords.filter((w) => /\b(mak(e|es|ing)|made|end(s|ed)?)\b/i.test(w))).toEqual([]);
+  });
+
+  it('with no permission picked the make button is locked AND a line says why', async () => {
+    respond = () => json({ data: [] });
+    await mount();
+    expect(q('paired-agent-keys-scope-needed')).toBeNull();
+    for (const box of [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]) { if (box.checked) await act(async () => { box.click(); }); }
+    expect(q('paired-agent-keys-scope-needed')?.textContent).toBe('권한을 하나 이상 골라 주세요.');
+    expect((q('paired-agent-keys-make') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('the onboarding message names the llms.txt address from the ONE constant the settings screen also uses (no hand-copied address)', () => {
+    const here = fs.readFileSync(path.join(__dirname, 'agent-keys.tsx'), 'utf8');
+    const settings = fs.readFileSync(path.join(__dirname, '../components/agents/agent-api-key-manager.tsx'), 'utf8');
+    expect(here).toContain("import { LLMS_URL } from '@/lib/llms-url'");
+    expect(settings).toContain("import { LLMS_URL } from '@/lib/llms-url'");
+    expect(here).not.toContain('sprintable.ai/llms.txt');
+    expect(settings).not.toContain('sprintable.ai/llms.txt');
   });
 });

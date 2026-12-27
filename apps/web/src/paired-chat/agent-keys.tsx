@@ -19,6 +19,7 @@ import { copyTextSafely } from '@/lib/clipboard';
 import { fetchWithAuth } from '@/lib/db/client';
 import { TEMP_TOOLSET_CATALOG } from '@/lib/toolset-catalog';
 import { readLater } from './carried-fetch';
+import { LLMS_URL } from '@/lib/llms-url';
 
 /** how often «has the phone said yes?» is asked: 6 s = at most 10 a minute, a part of the road's own 60 a minute (story 5268) — a «later» answer's own time is followed when it is longer */
 export const KEY_POLL_MS = 6_000;
@@ -304,7 +305,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     if (!alive.current || gen !== shownGen.current) { void wipeHeld(h, true); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
     setCopied(true);
   };
-  const onboarding = shown ? ts('agentApiKeyOnboardingMessageBase', { agentName, apiKey: shown.apiKey, llmsUrl: 'https://app.sprintable.ai/llms.txt' }) + (shown.mcp ? ts('agentApiKeyOnboardingMessageMcpSuffix', { mcpConfig: shown.mcp }) : '') : '';
+  const onboarding = shown ? ts('agentApiKeyOnboardingMessageBase', { agentName, apiKey: shown.apiKey, llmsUrl: LLMS_URL }) + (shown.mcp ? ts('agentApiKeyOnboardingMessageMcpSuffix', { mcpConfig: shown.mcp }) : '') : '';
 
   const busy = waiting !== null;
   const active = keys.state === 'ready' ? keys.value.filter((k) => !(k.expires_at !== null && Date.parse(k.expires_at) <= now)) : [];
@@ -357,6 +358,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
             </NativeSelect>
           </div>
           {active.length > 0 ? <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysReplaces')}</p> : null}
+          {scope.length === 0 ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agent-keys-scope-needed">{t('chatOnlyAgentKeysScopeNeeded')}</p> : null}
           <div><Button type="button" variant="primary" disabled={busy || scope.length === 0} onClick={make} data-testid="paired-agent-keys-make">{active.length > 0 ? ts('agentApiKeyReplaceCta') : ts('agentApiKeyGenerate')}</Button></div>
           <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysPhoneNote')}</p>
         </div>

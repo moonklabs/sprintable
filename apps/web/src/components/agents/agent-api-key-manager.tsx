@@ -26,6 +26,7 @@ import { fetchWithAuth } from '@/lib/db/client';
 import { formatViewerRelativeTime } from '@/lib/storage/format';
 import { formatViewerScheduledAt } from '@/lib/schedule-format';
 import { useViewerTimeZone } from '@/components/viewer-time-zone';
+import { LLMS_URL } from '@/lib/llms-url';
 
 interface ApiKey {
   id: string;
@@ -148,8 +149,6 @@ function AgentApiKeyManagerCard({ agentId, agentName, agentLabel, onNewKey, onKe
   const keyDialogOpenRef = useRef(false);
   const notify = useCallback((toast: Parameters<typeof addToast>[0]) => { if (aliveRef.current) addToast(toast); }, [addToast]);
 
-  // 문서 app 단일화(2026-08-10 선생님 지시): app 자기 도메인 canonical 직지정(랜딩 301 제거로 app.sprintable.ai 가 자기 /llms.txt 를 직접 서빙).
-  const LLMS_URL = 'https://app.sprintable.ai/llms.txt';
 
   const buildOnboardingMessage = (apiKey: string, mcpConfig?: string | null) =>
     t('agentApiKeyOnboardingMessageBase', { agentName, apiKey, llmsUrl: LLMS_URL }) +
