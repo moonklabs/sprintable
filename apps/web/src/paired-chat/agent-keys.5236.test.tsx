@@ -523,4 +523,16 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(6_000);
     expect(written).toEqual([SECRET, '', '']);
   });
+
+  it('a copy write that never answers, with the dialog still open, ends as «copy failed — select by hand» after a few seconds', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise<void>(() => undefined), readText: async () => '' } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    expect(q('paired-agent-keys-notice')).toBeNull();
+    await tick(4_500);
+    expect(q('paired-agent-keys-notice')).not.toBeNull();
+  });
 });
