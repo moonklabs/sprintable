@@ -41,7 +41,8 @@ let container: HTMLDivElement;
 let root: Root;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 const needs = () => json({ error: { code: 'secret_op_needs_approval', message: 'secret_op_needs_approval', request_handle: HANDLE, confirm_code: '4821' } }, 403);
-const notYet = () => json({ error: { code: 'secret_op_not_authorized', message: 'secret_op_not_authorized' } }, 403);
+// the server's REAL shape of a plain refusal: the word is the MESSAGE, the code is the envelope's generic one (backend/app/main.py `_HTTP_CODE_MAP`) — found by the first real walk, 12-28
+const notYet = () => json({ data: null, error: { code: 'FORBIDDEN', message: 'secret_op_not_authorized' }, meta: null }, 403);
 const made = () => json({ data: { id: 'k2', key_prefix: 'sk-new999', api_key: SECRET, mcp_config: { servers: {} } } }, 201);
 const isKeys = (a: Asked) => a.url.startsWith(`/api/agents/${AGENT}/api-key`);
 const writes = () => asked.filter((a) => isKeys(a) && a.method !== 'GET');
@@ -123,6 +124,31 @@ describe('make a key', () => {
     expect(q('paired-agent-keys-notice')?.textContent).not.toContain('발급됐을 수');
   });
 
+  it('⭐ the word of a refusal is read from the MESSAGE when the code is the envelope\'s generic one, and from the code when the server puts the word there: a 403 with another message ends the asking as a refusal, never as «not yet»', async () => {
+    // (a) the server's real shape (code FORBIDDEN · message = the word) keeps asking until the phone says yes
+    phoneSaysYesAfter(20_000, made);
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(25_000);
+    expect(q('paired-agent-keys-value') ?? document.getElementById('paired-agent-keys-value')).not.toBeNull();
+    expect(writes().length).toBeGreaterThanOrEqual(3);
+    await act(async () => { root.unmount(); }); asked = []; root = createRoot(container);
+    // (b) the word as the CODE (a server that structures it, as it does round 1) is the same word
+    let began = 0;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : began === 0 ? ((began = a.at), needs()) : a.at - began >= 20_000 ? made() : json({ error: { code: 'secret_op_not_authorized', message: 'secret_op_not_authorized' } }, 403));
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(25_000);
+    expect(document.getElementById('paired-agent-keys-value')).not.toBeNull();
+    await act(async () => { root.unmount(); }); asked = []; root = createRoot(container);
+    // (c) a 403 whose message is not one of the rules' words is a refusal: one more try is NOT made, the notice says it failed
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body && a.body.includes('request_handle') ? json({ data: null, error: { code: 'FORBIDDEN', message: 'something else' }, meta: null }, 403) : needs());
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(30_000);
+    expect(writes().length).toBe(2);
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('요청을 보내지 못했어요');
+  });
   it('⭐ a «later» answer\'s own time is followed (the next asking is not before it), and a lost answer ends as «the key may have been made», never as a plain «no»', async () => {
     let n = 0;
     respond = (a) => {
@@ -265,11 +291,11 @@ describe('end a key · refusals', () => {
   });
 
   it('a connection that may not (the server\'s word) is told in plain words and gets no form; too many requests and an unknown failure have their own words', async () => {
-    respond = () => json({ error: { code: 'secret_op_forbidden' } }, 403);
+    respond = () => json({ data: null, error: { code: 'FORBIDDEN', message: 'secret_op_forbidden' }, meta: null }, 403);
     await mount();
     expect(document.body.textContent).toContain('이 컴퓨터로는 키를 발급하거나 무효화할 수 없어요');
     expect(q('paired-agent-keys-form')).toBeNull();
-    respond = (a) => (a.method === 'GET' ? json({ data: [] }) : json({ error: { code: 'secret_op_rate_limited' } }, 429));
+    respond = (a) => (a.method === 'GET' ? json({ data: [] }) : json({ data: null, error: { code: 'RATE_LIMITED', message: 'secret_op_rate_limited' }, meta: null }, 429));
     await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
     await press('paired-agent-keys-make');
     expect(q('paired-agent-keys-notice')?.textContent).toContain('요청이 너무 잦아요');

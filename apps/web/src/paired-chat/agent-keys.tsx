@@ -53,12 +53,15 @@ export function asKey(x: unknown): KeyRow | null {
   return { id: r.id, key_prefix: r.key_prefix, created_at: text(r.created_at), expires_at: text(r.expires_at), revoked_at: text(r.revoked_at) };
 }
 
-/** the word of a refusal (`error.code`) — never the body */
+/** the words the key rules answer with (`secret_op_*`, and the gateway's own). The server answers round 1 with the word as `error.code` (a structured detail), but every OTHER refusal of these rules is a plain string detail, which the server's
+ *  envelope wraps as `{ code: 'FORBIDDEN' | 'RATE_LIMITED' …, message: <the word> }` — the first real walk (second computer · phone · own server) met exactly that: round 2's «no yes yet» came as code FORBIDDEN and the screen took it for a plain refusal. */
+const RULE_WORD = /^(?:secret_op_[a-z_]{1,40}|gateway_route_not_allowed)$/;
+/** the word of a refusal: `error.code` when it is one of the rules' words, else `error.message` when that is, else `error.code` as it is — never the body */
 async function wordOf(res: Response): Promise<{ code: string; handle: string | null; number: string | null }> {
   try {
-    const e = ((await res.json()) as { error?: { code?: unknown; request_handle?: unknown; confirm_code?: unknown } }).error;
+    const e = ((await res.json()) as { error?: { code?: unknown; message?: unknown; request_handle?: unknown; confirm_code?: unknown } }).error;
     return {
-      code: typeof e?.code === 'string' ? e.code : '',
+      code: typeof e?.code === 'string' && RULE_WORD.test(e.code) ? e.code : typeof e?.message === 'string' && RULE_WORD.test(e.message) ? e.message : typeof e?.code === 'string' ? e.code : '',
       handle: typeof e?.request_handle === 'string' && HANDLE.test(e.request_handle) ? e.request_handle : null,
       number: typeof e?.confirm_code === 'string' && CODE4.test(e.confirm_code) ? e.confirm_code : null,
     };
