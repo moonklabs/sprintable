@@ -170,6 +170,9 @@ describe('a file is received through the app that saves it (story 5232 C)', () =
     await open(`/chats/${ROOM}`);
     const receive = [...document.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('받기 ·'));
     expect(receive.map((b) => b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['받기 · 메모.txt', '받기 · 영상.mp4', '받기 · 계획서.pdf']));
+    // [SID:5232 AC2] «본체 컴퓨터에서 볼 수 있어요» is for the app that cannot save, never for a file a saver can take: no line and no such words anywhere on this second computer's screen
+    expect(document.querySelectorAll('[data-testid="on-main-computer-file"]')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('본체 컴퓨터에서 볼 수 있어요');
     await act(async () => { receive.find((b) => b.getAttribute('aria-label') === '받기 · 메모.txt')!.click(); });
     await settle();
     expect(got).toEqual(['begin 메모.txt 1 1', 'piece 0 x']);
