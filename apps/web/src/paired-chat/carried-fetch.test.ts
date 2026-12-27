@@ -1,6 +1,6 @@
 // story 5215 — what the bundle's fetch adds: the paired project on the list, and a bounded «ask again» for the app's 503 «later».
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { carriedFetch, isLater, LATER_MAX, LATER_PATIENCE_MS, LATER_WAITS_MS, withPairedProject } from './carried-fetch';
+import { carriedFetch, isLater, LATER_MAX, LATER_PATIENCE_MS, LATER_WAITS_MS, PROBE_MAX_MS, withPairedProject } from './carried-fetch';
 
 const later = () => new Response('{"error":{"code":"later"}}', { status: 503 });
 const laterFor = (ms: number) => new Response(`{"error":{"code":"later","retry_after_ms":${ms}}}`, { status: 503 });
@@ -57,6 +57,18 @@ describe('503 «later»', () => {
     open[0]!(ok()); await vi.advanceTimersByTimeAsync(0); expect(plain, 'the probe was carried: now the others go').toHaveBeenCalledTimes(22);
     open.slice(1).forEach((r) => r(ok())); expect((await first).status).toBe(200);
     expect((await Promise.all(many)).map((r) => r.status)).toEqual(Array(20).fill(200));
+  });
+
+  it('⭐5268 a probe that never answers does not hold the road for ever: after PROBE_MAX_MS the next request takes its place, and the late answer of the old probe frees nothing it does not own', async () => {
+    const open: Array<(r: Response) => void> = []; let first = true;
+    const plain = vi.fn(() => { if (first) { first = false; return Promise.resolve(laterFor(1_000)); } return new Promise<Response>((resolve) => { open.push(resolve); }); });
+    const f = carriedFetch(plain as never, () => null);
+    const a = f('/api/conversations/c1'); await vi.advanceTimersByTimeAsync(0); const b = f('/api/conversations/c2'); const c = f('/api/conversations/c3');
+    await vi.advanceTimersByTimeAsync(2_500); expect(plain, 'one probe went out and does not answer').toHaveBeenCalledTimes(2); expect(open).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(PROBE_MAX_MS); expect(plain, 'a request takes over the probe place').toHaveBeenCalledTimes(3); expect(open).toHaveLength(2);
+    open[0]!(ok()); await vi.advanceTimersByTimeAsync(0); expect(plain, 'the late answer of the first probe does not open the way for the third request').toHaveBeenCalledTimes(3);
+    open[1]!(ok()); await vi.advanceTimersByTimeAsync(0); await vi.advanceTimersByTimeAsync(0); open.slice(2).forEach((r) => r(ok()));
+    expect([(await a).status, (await b).status, (await c).status]).toEqual([200, 200, 200]);
   });
 
   it('⭐5268 new page + older app (a «later» with NO time): the road waits on the ladder, ONCE for all — twenty requests do not each climb it', async () => {

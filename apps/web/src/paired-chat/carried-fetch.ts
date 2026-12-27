@@ -57,22 +57,26 @@ export function withPairedProject(url: string, method: string, projectId: string
   return `${path}?${q.toString()}`;
 }
 
-/** waits for `p`, or rejects when the page gives the request up */
-function until(p: Promise<unknown>, signal: AbortSignal | null | undefined): Promise<void> {
+/** waits for `p`, or `ms` at most (then goes on, `p` not done), or rejects when the page gives the request up */
+function until(p: Promise<unknown>, ms: number, signal: AbortSignal | null | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason); return; }
-    const onAbort = () => reject(signal!.reason);
+    const end = (): void => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+    const onAbort = () => { end(); reject(signal!.reason); };
+    const timer = setTimeout(() => { end(); resolve(); }, ms);
     signal?.addEventListener('abort', onAbort, { once: true });
-    void p.then(() => { signal?.removeEventListener('abort', onAbort); resolve(); });
+    void p.then(() => { end(); resolve(); });
   });
 }
+/** the one request that asks after the time is given this long to answer; a probe that has not answered by then is taken over by the next request (a page request that never settles must not hold every other request for ever) */
+export const PROBE_MAX_MS = 30_000;
 
 const laterUnsent = (): Response => new Response('{"error":{"code":"later"}}', { status: 503, headers: { 'content-type': 'application/json' } });
 
 export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): Fetch {
   /** [SID:5268] what the whole road knows about «later»: `limited` from the first «later» until a request is carried again · `notBefore` (ms, `Date.now()`) the time before which nothing is asked · `streak` how many «later» without a time came in a row ·
    *  `probe` the ONE request that is asked after the time to see whether the road carries again — the others wait for its answer (a screen with twenty requests waiting asks once, not twenty times, every round) */
-  let limited = false; let notBefore = 0; let streak = 0; let probe: Promise<void> | null = null;
+  let limited = false; let notBefore = 0; let streak = 0; let probe: { done: Promise<void>; at: number } | null = null;
   const hold = (named: number | null): void => {
     const t = Date.now(); limited = true;
     if (named !== null) { notBefore = Math.max(notBefore, t + named + LATER_MARGIN_MS); streak = 0; return; }
@@ -85,7 +89,7 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
       if (Date.now() - began > LATER_PATIENCE_MS) return 'give_up';
       const pause = notBefore - Date.now();
       if (pause > 0) { await wait(pause, signal); continue; }
-      if (probe !== null) { await until(probe, signal); continue; }
+      if (probe !== null) { const left = probe.at + PROBE_MAX_MS - Date.now(); if (left > 0) { await until(probe.done, left, signal); continue; } probe = null; } // (a probe that did not answer in time is let go)
       return 'probe';
     }
   };
@@ -107,7 +111,7 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
       const turn = await gate(began, init?.signal);
       if (turn === 'give_up') return laterUnsent();
       let release = (): void => undefined;
-      if (turn === 'probe') probe = new Promise<void>((resolve) => { release = () => { probe = null; resolve(); }; });
+      if (turn === 'probe') { const mine: { done: Promise<void>; at: number } = { done: undefined as never, at: Date.now() }; mine.done = new Promise<void>((resolve) => { release = () => { if (probe === mine) probe = null; resolve(); }; }); probe = mine; }
       try {
         const res = await plain(url, init);
         if (res.status !== 503) { limited = false; streak = 0; return res; }
