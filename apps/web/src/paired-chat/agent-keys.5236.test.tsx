@@ -415,7 +415,7 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await press('paired-agent-keys-make');
     await press('paired-agent-keys-stop');
     expect(q('paired-agent-keys-waiting')).toBeNull();
-    expect(q('paired-agent-keys-notice')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('그만뒀어요');
     // a try with the handle is out
     never = false;
     respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? new Promise<Response>(() => undefined) : needs());
@@ -429,6 +429,14 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await press('paired-agent-keys-make');
     await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-stop');
-    expect(q('paired-agent-keys-notice')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('그만뒀어요'); // (the request of round 1 may be on the phone: told it needs no answer — and NOT «may have been made»)
+    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('만들어졌을 수');
+    // a lost answer earlier, then stopped between two tries: still «may have been made»
+    let n = 0;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? (n += 1) === 1 ? json({ error: { code: 'later' } }, 503) : notYet() : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100); // (the first try got «later»: its answer says nothing about what the server did)
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
   });
 });

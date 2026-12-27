@@ -108,7 +108,7 @@ export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n
   let wait = KEY_POLL_MS;
   for (;;) {
     await pause(wait, signal);
-    if (signal.aborted) return { kind: 'stopped', inFlight: false };
+    if (signal.aborted) return { kind: 'stopped', inFlight: maybeDone }; // (an earlier try whose answer was lost may have done the work)
     if (Date.now() - began > KEY_ASK_WINDOW_MS) return { kind: 'unanswered', maybeDone };
     wait = KEY_POLL_MS;
     let res: Response;
@@ -248,7 +248,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     op.current = null; setWaiting(null);
     if (out.kind === 'stopped') {
       if (out.inFlight) { setNotice({ tone: 'failed', text: t(what === 'make' ? 'chatOnlyAgentKeysMaybeMade' : 'chatOnlyAgentKeysMaybeEnded') }); void read(); }
-      else if (hidden.current) setNotice({ tone: 'note', text: t('chatOnlyAgentKeysHidden') });
+      else setNotice({ tone: 'note', text: t(hidden.current ? 'chatOnlyAgentKeysHidden' : 'chatOnlyAgentKeysStopped') }); // (the request of round 1 may be on the owner's phone for up to a minute: the person is told it needs no answer)
       return;
     }
     if (out.kind === 'refused') { setNotice({ tone: 'failed', text: ((k) => (k === 'notAllowed' ? t('chatOnlyAgentKeysNotAllowed') : k === 'tooMany' ? t('chatOnlyAgentKeysTooMany') : k === 'noAgent' ? t('chatOnlyAgentKeysNoAgent') : t('chatOnlyAgentKeysFailed')))(refusalKind(out.code)) }); return; }
@@ -276,7 +276,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const copy = async (text: string): Promise<void> => {
     const gen = shownGen.current;
     const r = await copyTextSafely(text);
-    if (!r.ok) { if (alive.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
+    if (!r.ok) { if (alive.current && gen === shownGen.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
     if (wipe.current) clearTimeout(wipe.current.timer);
     wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) };
     if (!alive.current || gen !== shownGen.current) { void wipeNow(); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
