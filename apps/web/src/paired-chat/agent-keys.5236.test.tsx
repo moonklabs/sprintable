@@ -278,3 +278,74 @@ describe('end a key · refusals', () => {
     expect(document.body.textContent).not.toContain('secret_op_');
   });
 });
+
+describe('codex round 1 · the edges of the plaintext and of the list', () => {
+  const clipboardOf = () => { let clip = ''; const writeText = vi.fn(async (x: string) => { clip = x; }); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText: async () => clip } }); return () => clip; };
+
+  it('⭐ the card stays busy until the key\'s body is read: no second make under it, and a body that comes after [그만두기] shows nothing', async () => {
+    let finish: (() => void) | null = null;
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      if (!a.body?.includes('request_handle')) return needs();
+      const body = new ReadableStream({ start(c) { finish = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ data: { api_key: SECRET } }))); c.close(); }; } });
+      return new Response(body, { status: 201, headers: { 'content-type': 'application/json' } });
+    };
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100); // (the 201 headers are in, the body is not)
+    expect((q('paired-agent-keys-make') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('paired-agent-keys-waiting')).not.toBeNull();
+    await press('paired-agent-keys-stop');
+    await act(async () => { finish?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(document.getElementById('paired-agent-keys-value')).toBeNull();
+    expect(document.documentElement.outerHTML).not.toContain(SECRET);
+  });
+
+  it('⭐ a copy still being made when the dialog closes is wiped as soon as it is done; and a window with no clipboard API (the old-style copy) is wiped the same way', async () => {
+    // pending write
+    let clip = ''; let done: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => (x === '' ? Promise.resolve().then(() => { clip = ''; }) : new Promise<void>((r) => { done = () => { clip = x; r(); }; })), readText: async () => clip } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await act(async () => { done?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(clip).toBe('');
+    // no clipboard API: the old-style copy (a selected textarea + execCommand)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    const copies: string[] = [];
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => { copies.push((document.activeElement as HTMLTextAreaElement).value); return true; }) });
+    phoneSaysYesAfter(0, made);
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy');
+    expect(copies).toEqual([SECRET]);
+    await press('paired-agent-keys-done');
+    expect(copies).toEqual([SECRET, '']);
+  });
+
+  it('the onboarding message (it holds the key and the MCP setup) is copied once and wiped like the key', async () => {
+    const clip = clipboardOf();
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy-onboarding');
+    expect(clip()).toContain(SECRET); expect(clip()).toContain('servers');
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 100);
+    expect(clip()).toBe('');
+  });
+
+  it('a key that has run out is not shown as usable, several live keys are all listed, and the words say that a new key ends EVERY key in use', async () => {
+    const dead = { ...keyRow, id: '99999999-9999-4999-8999-999999999992', key_prefix: 'sk-old', expires_at: '2020-01-01T00:00:00Z' };
+    const second = { ...keyRow, id: '99999999-9999-4999-8999-999999999993', key_prefix: 'sk-two222' };
+    respond = () => json({ data: [dead, keyRow, second] });
+    await mount();
+    const rows = [...document.querySelectorAll('[data-testid="paired-agent-keys-row"]')].map((r) => r.textContent);
+    expect(rows.length).toBe(2); expect(rows.join(' ')).not.toContain('sk-old');
+    expect(document.body.textContent).toContain('새 키를 만들면 지금 쓰는 키는 모두 꺼져요');
+    expect([...document.querySelectorAll('[data-testid="paired-agent-keys-end"]')].map((b) => b.getAttribute('aria-label'))).toEqual(['키 1번(sk-abc123...) 끄기', '키 2번(sk-two222...) 끄기']);
+    respond = () => json({ data: [dead] });
+    await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
+    expect(q('paired-agent-keys-empty')).not.toBeNull();
+  });
+});

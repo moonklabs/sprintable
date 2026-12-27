@@ -153,18 +153,18 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const readSeq = useRef(0);
   const wipe = useRef<{ timer: ReturnType<typeof setTimeout>; text: string } | null>(null);
   const hidden = useRef(false); // the asking was stopped because the window was hidden
+  const shownGen = useRef(0); // one number per dialog: a copy that finishes after its dialog was closed wipes at once
 
-  /** wipes the clipboard of what this card copied — only when it still holds exactly that (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped) */
+  /** wipes the clipboard of what this card copied — only when it still holds exactly that (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped), the same two ways the copy was made (the clipboard API, then the old-style copy) */
   const wipeNow = useCallback(async (): Promise<void> => {
     const held = wipe.current; wipe.current = null;
     if (!held) return;
     clearTimeout(held.timer);
     try {
       const clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-      if (!clip?.writeText) return;
-      try { if ((await clip.readText()) !== held.text) return; } catch { /* (cannot be read: wiped below) */ }
-      await clip.writeText('');
-    } catch { /* (a refusal is all there is: the 60 s are a reduction, not a promise) */ }
+      if (clip?.readText) { try { if ((await clip.readText()) !== held.text) return; } catch { /* (cannot be read: wiped below) */ } }
+      await copyTextSafely(''); // (a refusal is all there is: the 60 s are a reduction, not a promise)
+    } catch { /* (same) */ }
   }, []);
 
   const read = useCallback(async () => {
@@ -180,7 +180,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
       const list = ((await res.json()) as { data?: unknown }).data;
       if (!Array.isArray(list)) throw new Error('shape');
       if (seq !== readSeq.current || !alive.current) return;
-      setKeys({ state: 'ready', value: list.map(asKey).filter((k): k is KeyRow => k !== null && k.revoked_at === null) });
+      setKeys({ state: 'ready', value: list.map(asKey).filter((k): k is KeyRow => k !== null && k.revoked_at === null && !(k.expires_at !== null && Date.parse(k.expires_at) <= Date.now())) });
     } catch { if (seq === readSeq.current && alive.current) setKeys({ state: 'failed' }); }
   }, [agentId]);
   useEffect(() => { void read(); }, [read]);
@@ -206,6 +206,24 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     let out: Outcome;
     try { out = await askWithPhone(spec, ctl.signal, (n) => { if (alive.current && op.current === ctl) setWaiting({ what, number: n }); }); } catch { out = { kind: 'refused', code: 'unsent' }; }
     if (!alive.current || op.current !== ctl) return;
+    if (out.kind === 'done' && what === 'make') {
+      // (the card stays busy until the key's body is read: a second make cannot start under this one, and an answer that comes after the person stopped is dropped)
+      let got: { apiKey: string; mcp: string | null } | null = null;
+      try {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const body = await Promise.race([out.res.json(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
+        const mcp = body.data?.mcp_config;
+        if (typeof body.data?.api_key === 'string' && body.data.api_key) got = { apiKey: body.data.api_key, mcp: mcp == null ? null : typeof mcp === 'string' ? mcp : JSON.stringify(mcp, null, 2) };
+      } catch { got = null; }
+      if (!alive.current || op.current !== ctl) return;
+      op.current = null; setWaiting(null);
+      void read();
+      if (got === null) { setNotice({ tone: 'failed', text: t('chatOnlyAgentKeysMaybeMade') }); return; }
+      shownGen.current += 1;
+      setCopied(false);
+      setShown(got);
+      return;
+    }
     op.current = null; setWaiting(null);
     if (out.kind === 'stopped') { if (hidden.current) setNotice({ tone: 'note', text: t('chatOnlyAgentKeysHidden') }); return; }
     if (out.kind === 'refused') { setNotice({ tone: 'failed', text: ((k) => (k === 'notAllowed' ? t('chatOnlyAgentKeysNotAllowed') : k === 'tooMany' ? t('chatOnlyAgentKeysTooMany') : k === 'noAgent' ? t('chatOnlyAgentKeysNoAgent') : t('chatOnlyAgentKeysFailed')))(refusalKind(out.code)) }); return; }
@@ -214,19 +232,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
       if (out.maybeDone) void read();
       return;
     }
-    if (what === 'end') { setNotice({ tone: 'note', text: t('chatOnlyAgentKeysEnded') }); void read(); return; }
-    let got: { apiKey: string; mcp: string | null } | null = null;
-    try {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const body = await Promise.race([out.res.json(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
-      const mcp = body.data?.mcp_config;
-      if (typeof body.data?.api_key === 'string' && body.data.api_key) got = { apiKey: body.data.api_key, mcp: mcp == null ? null : typeof mcp === 'string' ? mcp : JSON.stringify(mcp, null, 2) };
-    } catch { got = null; }
-    if (!alive.current) return;
-    void read();
-    if (got === null) { setNotice({ tone: 'failed', text: t('chatOnlyAgentKeysMaybeMade') }); return; }
-    setCopied(false);
-    setShown(got);
+    setNotice({ tone: 'note', text: t('chatOnlyAgentKeysEnded') }); void read();
   }, [read, t]);
 
   const make = (): void => {
@@ -241,13 +247,14 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   };
   const stop = (): void => { op.current?.abort(); op.current = null; setWaiting(null); };
 
-  const closeShown = (): void => { setShown(null); setCopied(false); void wipeNow(); };
+  const closeShown = (): void => { shownGen.current += 1; setShown(null); setCopied(false); void wipeNow(); };
   const copy = async (text: string): Promise<void> => {
+    const gen = shownGen.current;
     const r = await copyTextSafely(text);
-    if (!alive.current) return;
-    if (!r.ok) { setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
+    if (!r.ok) { if (alive.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
     if (wipe.current) clearTimeout(wipe.current.timer);
     wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) };
+    if (!alive.current || gen !== shownGen.current) { void wipeNow(); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
     setCopied(true);
   };
   const onboarding = shown ? ts('agentApiKeyOnboardingMessageBase', { agentName, apiKey: shown.apiKey, llmsUrl: 'https://app.sprintable.ai/llms.txt' }) + (shown.mcp ? ts('agentApiKeyOnboardingMessageMcpSuffix', { mcpConfig: shown.mcp }) : '') : '';

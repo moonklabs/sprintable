@@ -6343,7 +6343,7 @@
     "chatOnlyAgentKeysEndOne": "End key {n} ({prefix}...)",
     "chatOnlyAgentKeysEndBody": "When you end the key {prefix}..., the agent that comes in with it stops at once. You approve this once on your phone.",
     "chatOnlyAgentKeysEndConfirm": "Ask to end",
-    "chatOnlyAgentKeysReplaces": "Making a new key ends the key you use now.",
+    "chatOnlyAgentKeysReplaces": "Making a new key ends every key in use now.",
     "chatOnlyAgentKeysPhoneNote": "To make or end a key, the main computer's owner approves it once on their phone.",
     "chatOnlyAgentKeysSending": "Asking your phone to approve…",
     "chatOnlyAgentKeysWaiting": "Approve on your phone. If you see this number there, allow it. You have 60 seconds.",

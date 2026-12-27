@@ -6343,7 +6343,7 @@
     "chatOnlyAgentKeysEndOne": "키 {n}번({prefix}...) 끄기",
     "chatOnlyAgentKeysEndBody": "{prefix}... 키를 끄면 이 키로 들어오던 에이전트는 바로 멈춰요. 폰에서 한 번 승인해야 해요.",
     "chatOnlyAgentKeysEndConfirm": "끄기 요청",
-    "chatOnlyAgentKeysReplaces": "새 키를 만들면 지금 쓰는 키는 꺼져요.",
+    "chatOnlyAgentKeysReplaces": "새 키를 만들면 지금 쓰는 키는 모두 꺼져요.",
     "chatOnlyAgentKeysPhoneNote": "키를 만들거나 끄려면 본체 컴퓨터 주인의 폰에서 한 번 승인해야 해요.",
     "chatOnlyAgentKeysSending": "폰에 승인을 요청하는 중이에요…",
     "chatOnlyAgentKeysWaiting": "폰에서 승인해 주세요. 폰에 이 번호가 보이면 허용해 주세요. 60초 안에 승인해야 해요.",
