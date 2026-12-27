@@ -1,7 +1,7 @@
 // story 5215 — how the second computer's page answers «give me a link for this picture»: it reads the small picture from the main computer and hands back a `blob:` address of it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pictureAddress } from '@/lib/picture-address';
-import { carriedFetch } from './carried-fetch';
+import { carriedFetch, LATER_PATIENCE_MS } from './carried-fetch';
 import { KEPT, NOT_SHOWN_HERE, pictureLinks, READ_MS } from './pictures';
 
 const ROOM = '11111111-1111-4111-8111-111111111111';
@@ -45,6 +45,20 @@ describe('a picture on the second computer', () => {
       await vi.advanceTimersByTimeAsync(1); expect([(await first).status, signals[0]!.aborted, await link(second), signals[1]!.aborted]).toEqual([504, true, 'blob:1', false]);
       late(picture()); await vi.advanceTimersByTimeAsync(0); expect(made).toHaveLength(1); expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
+  });
+  it('⭐5268 a picture that meets the app\'s limit is read BY ITSELF when the named time is over — no «load again» button is needed (the sign answer is a link, not the 503 the picture component would show)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const t0 = Date.now(); const calls: number[] = [];
+      const plain = vi.fn(async () => { calls.push(Date.now() - t0); return Date.now() - t0 < 40_000 ? new Response('{"error":{"code":"later","retry_after_ms":40000}}', { status: 503 }) : picture(); });
+      const links = pictureLinks((address, signal) => carriedFetch(plain as never, () => null)(address, { signal }));
+      const one = links(ask(at(1)))!; await vi.advanceTimersByTimeAsync(39_000); expect(plain, 'nothing is asked while the limit lasts').toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_500); const res = await one;
+      expect([res.status, await link(res)], 'the link comes (the picture was not given up as failed)').toEqual([200, 'blob:1']); expect(plain).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+  it('⭐5268 a picture is given up LATER than the whole patience of the carried fetch (a minute of the app\'s limit), so a picture that waits for the limit is not cut off while it waits', () => {
+    expect(READ_MS).toBeGreaterThan(LATER_PATIENCE_MS + 5_000);
   });
   it('⭐the page\'s own fetch is cut with it', async () => {
     let seen: AbortSignal | null | undefined; const f = carriedFetch(((_: string, init?: RequestInit) => { seen = init?.signal; return Promise.resolve(picture()); }) as typeof window.fetch, () => null);
