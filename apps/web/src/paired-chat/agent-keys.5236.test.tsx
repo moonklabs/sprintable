@@ -378,4 +378,32 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
     expect(q('paired-agent-keys-empty')).not.toBeNull();
   });
+
+  it('⭐ a stalled ANSWER BODY of an asking (the refusal of round 1 · of a poll) does not hold the job: [그만두기] and a hidden window end it at once, and a number that comes late is not shown', async () => {
+    const stalled = (): { res: Response; release: () => void } => {
+      let release = (): void => undefined;
+      const body = new ReadableStream({ start(c) { release = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ error: { code: 'secret_op_needs_approval', request_handle: HANDLE, confirm_code: '4821' } }))); c.close(); }; } });
+      return { res: new Response(body, { status: 403, headers: { 'content-type': 'application/json' } }), release };
+    };
+    // round 1's body stalls
+    let s1 = stalled();
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : s1.res);
+    await mount();
+    await press('paired-agent-keys-make');
+    expect(q('paired-agent-keys-waiting')).not.toBeNull();
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    await act(async () => { s1.release(); await vi.advanceTimersByTimeAsync(100); });
+    expect(q('paired-agent-keys-waiting')).toBeNull(); expect(q('paired-agent-keys-number')).toBeNull();
+    // a poll's body stalls, the window is hidden
+    s1 = stalled();
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? s1.res : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    expect(q('paired-agent-keys-waiting')).not.toBeNull();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('창이 가려져서');
+  });
 });

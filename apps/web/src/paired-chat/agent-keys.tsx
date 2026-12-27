@@ -61,6 +61,16 @@ async function wordOf(res: Response): Promise<{ code: string; handle: string | n
   } catch { return { code: '', handle: null, number: null }; }
 }
 
+/** waits for `p`, but gives it up (rejects) the moment the job is aborted: `fetchWithAuth` stops forwarding an abort once the headers are in, so a body that never ends must not hold the job */
+function raced<T>(signal: AbortSignal, p: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) { reject(new Error('aborted')); return; }
+    const on = (): void => reject(new Error('aborted'));
+    signal.addEventListener('abort', on, { once: true });
+    p.then((v) => { signal.removeEventListener('abort', on); resolve(v); }, (e: unknown) => { signal.removeEventListener('abort', on); reject(e); });
+  });
+}
+
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) { resolve(); return; }
@@ -89,7 +99,8 @@ export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n
   let first: Response;
   try { first = await send(null); } catch { return signal.aborted ? { kind: 'stopped' } : { kind: 'refused', code: 'unsent' }; }
   if (first.ok) return { kind: 'done', res: first };
-  const said = await wordOf(first);
+  let said: Awaited<ReturnType<typeof wordOf>>;
+  try { said = await raced(signal, wordOf(first)); } catch { return { kind: 'stopped' }; }
   if (first.status !== 403 || said.code !== 'secret_op_needs_approval' || said.handle === null || said.number === null) return { kind: 'refused', code: said.code || String(first.status) };
   onNumber(said.number);
   const began = Date.now();
@@ -108,12 +119,12 @@ export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n
     }
     if (res.ok) return { kind: 'done', res };
     if (res.status === 503) {
-      const later = await readLater(res);
       maybeDone = true;
-      if (later.later && later.ms !== null) wait = Math.max(KEY_POLL_MS, later.ms);
+      try { const later = await raced(signal, readLater(res)); if (later.later && later.ms !== null) wait = Math.max(KEY_POLL_MS, later.ms); } catch { return { kind: 'stopped' }; }
       continue;
     }
-    const word = await wordOf(res);
+    let word: Awaited<ReturnType<typeof wordOf>>;
+    try { word = await raced(signal, wordOf(res)); } catch { return { kind: 'stopped' }; }
     if (res.status === 403 && word.code === 'secret_op_not_authorized') continue; // (no yes yet — or no for good: the window below ends it)
     return { kind: 'refused', code: word.code || String(res.status) };
   }
@@ -214,15 +225,14 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     const ctl = new AbortController(); op.current = ctl; hidden.current = false;
     setNotice(null); setWaiting({ what, number: null });
     let out: Outcome;
-    try { out = await askWithPhone(spec, ctl.signal, (n) => { if (alive.current && op.current === ctl) setWaiting({ what, number: n }); }); } catch { out = { kind: 'refused', code: 'unsent' }; }
+    try { out = await askWithPhone(spec, ctl.signal, (n) => { if (alive.current && op.current === ctl && !ctl.signal.aborted) setWaiting({ what, number: n }); }); } catch { out = { kind: 'refused', code: 'unsent' }; }
     if (!alive.current || op.current !== ctl) return;
     if (out.kind === 'done' && what === 'make') {
       // (the card stays busy until the key's body is read: a second make cannot start under this one, and an answer that comes after the person stopped is dropped)
       let got: { apiKey: string; mcp: string | null } | null = null;
       try {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const gone = new Promise<never>((_, no) => { if (ctl.signal.aborted) no(new Error('aborted')); else ctl.signal.addEventListener('abort', () => no(new Error('aborted')), { once: true }); });
-        const body = await Promise.race([out.res.json(), gone, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
+        const body = await Promise.race([raced(ctl.signal, out.res.json()), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
         const mcp = body.data?.mcp_config;
         if (typeof body.data?.api_key === 'string' && body.data.api_key) got = { apiKey: body.data.api_key, mcp: mcp == null ? null : typeof mcp === 'string' ? mcp : JSON.stringify(mcp, null, 2) };
       } catch { got = null; }
