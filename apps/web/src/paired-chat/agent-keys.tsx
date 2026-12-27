@@ -177,19 +177,24 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const shownGen = useRef(0); // one number per dialog: a copy that finishes after its dialog was closed wipes at once
 
   /** wipes the clipboard of what this card copied — only when it still holds exactly that (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped), the same two ways the copy was made (the clipboard API, then the old-style copy) */
-  const wipeNow = useCallback(async (again = true): Promise<void> => {
-    const held = wipe.current; wipe.current = null;
-    if (!held) return;
-    clearTimeout(held.timer);
+  const wipeText = useCallback(async (text: string, again: boolean): Promise<void> => {
+    const held = { text };
     try {
       const clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
       if (clip?.readText) { try { if ((await within(CLIPBOARD_WITHIN_MS, clip.readText())) !== held.text) return; } catch { /* (cannot be read or no answer: wiped below) */ } }
       try { await within(CLIPBOARD_WITHIN_MS, copyTextSafely('')); } catch {
         // (the clearing write gave no answer: tried once more a little later — a clipboard that never answers is all that is left to say)
-        if (again) { wipe.current = wipe.current ?? { text: held.text, timer: setTimeout(() => { void wipeNow(false); }, CLIPBOARD_RETRY_MS) }; }
+        if (again) { setTimeout(() => { void wipeText(held.text, false); }, CLIPBOARD_RETRY_MS); }
       } // (a refusal is all there is: the 60 s are a reduction, not a promise)
     } catch { /* (same) */ }
   }, []);
+  /** the wipe of what this card last copied (its entry is taken: one wipe per copy) */
+  const wipeNow = useCallback(async (): Promise<void> => {
+    const held = wipe.current; wipe.current = null;
+    if (!held) return;
+    clearTimeout(held.timer);
+    await wipeText(held.text, true);
+  }, [wipeText]);
 
   const read = useCallback(async () => {
     const seq = ++readSeq.current;
@@ -297,7 +302,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     try { r = await within(CLIPBOARD_WITHIN_MS * 2, writing); } catch {
       r = { ok: false } as Awaited<ReturnType<typeof copyTextSafely>>;
       // (the write gave no answer in time and the person is told «copy failed» — but if it lands later it is wiped, right when it lands)
-      void writing.then((late) => { if (late.ok) { wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) }; void wipeNow(); } });
+      void writing.then((late) => { if (late.ok) void wipeText(text, true); }); // (its OWN wipe: a newer copy's entry is not touched; the wipe only clears what still equals this text)
     }
     if (!r.ok) { if (alive.current && gen === shownGen.current && seq === copySeq.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
     if (wipe.current) clearTimeout(wipe.current.timer);
