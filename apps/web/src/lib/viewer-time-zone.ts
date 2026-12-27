@@ -22,11 +22,32 @@ const SHAPE = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/;
  *  typed) is null, never passed on. */
 export function validTimeZone(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0 || value.length > 64 || !SHAPE.test(value)) return null;
+  const known = zoneAnswers.get(value);
+  if (known !== undefined) return known;
+  let answer: string | null;
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
+    answer = new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
   } catch {
-    return null;
+    answer = null;
   }
+  if (zoneAnswers.size >= CACHE_MAX) zoneAnswers.clear();
+  zoneAnswers.set(value, answer);
+  return answer;
+}
+
+// Making an `Intl.DateTimeFormat` is the costly part of drawing a date (about 0.1 ms a time, and a chat draws one per line on every
+// render): the same zone / locale / options get the same formatter. A bounded table — a value that is not a zone is a few bytes.
+const CACHE_MAX = 256;
+const zoneAnswers = new Map<string, string | null>();
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatterFor(locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}\u0000${timeZone}\u0000${JSON.stringify(options, Object.keys(options).sort())}`;
+  const known = formatters.get(key);
+  if (known !== undefined) return known;
+  const made = new Intl.DateTimeFormat(locale, { ...options, timeZone }); // (a locale or zone it cannot take throws here, and nothing is kept)
+  if (formatters.size >= CACHE_MAX) formatters.clear();
+  formatters.set(key, made);
+  return made;
 }
 
 /** This runtime's zone — in the browser, the viewer's. (On the server it is the server's: never call it there for a viewer.) */
@@ -40,7 +61,7 @@ export function runtimeTimeZone(): string | null {
 
 /** The calendar day (YYYY-MM-DD) of an instant in a zone — a day separator groups by the viewer's day, not by the UTC one. */
 export function dayKeyIn(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  return formatterFor('en-CA', timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 }
 
 /** Yuna 22:45Z — a clock time follows the viewer's locale: ko «오전 7:18» · en «7:18 AM» (12-hour, no leading zero on the hour). */
@@ -53,9 +74,9 @@ export function formatViewerDate(value: string | number | Date, locale: string, 
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   try {
-    return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(date);
+    return formatterFor(locale, timeZone, options).format(date);
   } catch {
-    return new Intl.DateTimeFormat('en', { ...options, timeZone }).format(date);
+    return formatterFor('en', timeZone, options).format(date);
   }
 }
 
