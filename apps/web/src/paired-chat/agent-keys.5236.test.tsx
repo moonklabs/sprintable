@@ -591,4 +591,20 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(200_000);
     expect(written).toEqual([SECRET, '']); // (first wipe blind and stuck; the retry cannot read the clipboard, so it writes nothing)
   });
+
+  it('⭐ copy A worked, copy B was refused: closing still wipes A (every copy has its own entry)', async () => {
+    let holds = '';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { if (x.includes('Onboard') || x.includes('llms.txt')) throw new Error('refused'); holds = x; }, readText: async () => holds } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    expect(holds).toBe(SECRET);
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    expect(holds).toBe(SECRET); // (B was refused: the clipboard still holds A)
+    await press('paired-agent-keys-done');
+    await tick(100);
+    expect(holds).toBe('');
+  });
 });
