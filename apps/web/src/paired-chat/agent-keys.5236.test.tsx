@@ -477,4 +477,23 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(21_000);
     expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
   });
+
+  it('a list request that never settles (e.g. a stuck refresh) is a failed read with a retry', async () => {
+    respond = () => new Promise<Response>(() => undefined);
+    await mount();
+    await tick(21_000);
+    expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
+  });
+
+  it('⭐ a clipboard that never answers does not keep the key: the wipe is written after 2 s without the answer', async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { written.push(x); }, readText: () => new Promise<string>(() => undefined) } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(2_500);
+    expect(written).toEqual([SECRET, '']);
+  });
 });

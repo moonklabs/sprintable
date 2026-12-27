@@ -28,6 +28,7 @@ export const KEY_ASK_WINDOW_MS = 65_000;
 export const KEY_CLIPBOARD_CLEAR_MS = 60_000;
 /** the create answer's body must arrive within this long once its headers did */
 const BODY_WITHIN_MS = 20_000;
+const CLIPBOARD_WITHIN_MS = 2_000; // the clipboard of a browser can sit on a permission question for ever: it is asked for 2 s, then wiped blind
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HANDLE = /^[0-9a-zA-Z_-]{8,128}$/;
@@ -69,6 +70,12 @@ function raced<T>(signal: AbortSignal, p: Promise<T>): Promise<T> {
     signal.addEventListener('abort', on, { once: true });
     p.then((v) => { signal.removeEventListener('abort', on); resolve(v); }, (e: unknown) => { signal.removeEventListener('abort', on); reject(e); });
   });
+}
+
+/** gives `p` at most `ms` (rejects after that) — for answers nobody else will bound: a clipboard that never answers, a refresh that never settles */
+function within<T>(ms: number, p: Promise<T>): Promise<T> {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, no) => { id = setTimeout(() => no(new Error('timeout')), ms); })]).finally(() => clearTimeout(id));
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -175,15 +182,15 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     clearTimeout(held.timer);
     try {
       const clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-      if (clip?.readText) { try { if ((await clip.readText()) !== held.text) return; } catch { /* (cannot be read: wiped below) */ } }
-      await copyTextSafely(''); // (a refusal is all there is: the 60 s are a reduction, not a promise)
+      if (clip?.readText) { try { if ((await within(CLIPBOARD_WITHIN_MS, clip.readText())) !== held.text) return; } catch { /* (cannot be read or no answer: wiped below) */ } }
+      await within(CLIPBOARD_WITHIN_MS, copyTextSafely('')); // (a refusal is all there is: the 60 s are a reduction, not a promise)
     } catch { /* (same) */ }
   }, []);
 
   const read = useCallback(async () => {
     const seq = ++readSeq.current;
     try {
-      const res = await fetchWithAuth(`/api/agents/${agentId}/api-key`);
+      const res = await within(BODY_WITHIN_MS, fetchWithAuth(`/api/agents/${agentId}/api-key`)); // (a refresh that never settles is a failed read too)
       if (!res.ok) {
         let wt: ReturnType<typeof setTimeout> | undefined;
         const word = await Promise.race([wordOf(res), new Promise<never>((_, no) => { wt = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(wt)); // (a refusal whose body never ends is a failed read too)
