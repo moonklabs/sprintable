@@ -496,4 +496,31 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(2_500);
     expect(written).toEqual([SECRET, '']);
   });
+
+  it('⭐ a copy write that never answers does not hold the key: the dialog closes, and the key that lands late is wiped', async () => {
+    const written: string[] = []; let land: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? Promise.resolve() : new Promise<void>((res) => { land = () => res(); }); }, readText: async () => (written.filter((x) => x !== '').length ? SECRET : '') } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(1_000);
+    expect(written).toEqual([SECRET, '']); // (the close wipes what may land; the page does not keep waiting)
+    await act(async () => { land?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(written.filter((x) => x === '').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a clearing write that gives no answer is tried once more a little later', async () => {
+    const written: string[] = []; let stuck = true;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' && stuck ? new Promise<void>(() => undefined) : Promise.resolve(); }, readText: async () => SECRET } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(2_500); stuck = false;
+    await tick(6_000);
+    expect(written).toEqual([SECRET, '', '']);
+  });
 });

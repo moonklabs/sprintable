@@ -28,6 +28,7 @@ export const KEY_ASK_WINDOW_MS = 65_000;
 export const KEY_CLIPBOARD_CLEAR_MS = 60_000;
 /** the create answer's body must arrive within this long once its headers did */
 const BODY_WITHIN_MS = 20_000;
+const CLIPBOARD_RETRY_MS = 5_000;
 const CLIPBOARD_WITHIN_MS = 2_000; // the clipboard of a browser can sit on a permission question for ever: it is asked for 2 s, then wiped blind
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -176,14 +177,17 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const shownGen = useRef(0); // one number per dialog: a copy that finishes after its dialog was closed wipes at once
 
   /** wipes the clipboard of what this card copied — only when it still holds exactly that (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped), the same two ways the copy was made (the clipboard API, then the old-style copy) */
-  const wipeNow = useCallback(async (): Promise<void> => {
+  const wipeNow = useCallback(async (again = true): Promise<void> => {
     const held = wipe.current; wipe.current = null;
     if (!held) return;
     clearTimeout(held.timer);
     try {
       const clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
       if (clip?.readText) { try { if ((await within(CLIPBOARD_WITHIN_MS, clip.readText())) !== held.text) return; } catch { /* (cannot be read or no answer: wiped below) */ } }
-      await within(CLIPBOARD_WITHIN_MS, copyTextSafely('')); // (a refusal is all there is: the 60 s are a reduction, not a promise)
+      try { await within(CLIPBOARD_WITHIN_MS, copyTextSafely('')); } catch {
+        // (the clearing write gave no answer: tried once more a little later — a clipboard that never answers is all that is left to say)
+        if (again) { wipe.current = wipe.current ?? { text: held.text, timer: setTimeout(() => { void wipeNow(false); }, CLIPBOARD_RETRY_MS) }; }
+      } // (a refusal is all there is: the 60 s are a reduction, not a promise)
     } catch { /* (same) */ }
   }, []);
 
@@ -286,10 +290,13 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const copy = async (text: string): Promise<void> => {
     const gen = shownGen.current;
     const seq = ++copySeq.current;
-    const r = await copyTextSafely(text);
+    if (wipe.current) clearTimeout(wipe.current.timer);
+    wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) }; // (registered BEFORE the write: a write that never answers may still land later, and the close · the 60 s wipe it)
+    let r: Awaited<ReturnType<typeof copyTextSafely>>;
+    try { r = await within(CLIPBOARD_WITHIN_MS * 2, copyTextSafely(text)); } catch { r = { ok: false } as Awaited<ReturnType<typeof copyTextSafely>>; }
     if (!r.ok) { if (alive.current && gen === shownGen.current && seq === copySeq.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
     if (wipe.current) clearTimeout(wipe.current.timer);
-    wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) };
+    wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) }; // (again, after the write: a close that came while it was out has already used the first)
     if (!alive.current || gen !== shownGen.current) { void wipeNow(); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
     setCopied(true);
   };
