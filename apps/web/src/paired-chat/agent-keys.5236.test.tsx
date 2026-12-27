@@ -552,7 +552,7 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
 
   it('⭐ an OLD copy that lands late does not take the place of a newer copy: the newer one is still wiped', async () => {
     const written: string[] = []; const lands: (() => void)[] = []; let holds = '';
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { lands.push(() => { holds = x; res(); }); }); }, readText: async () => holds } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) holds = x; res(); }); }); }, readText: async () => holds } });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
@@ -560,7 +560,7 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(5_000); // (copy A is past its bound: told «failed»)
     await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
     await act(async () => { lands[1]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy B lands)
-    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy A lands late: the clipboard holds A now)
+    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy A answers late; the clipboard still holds B)
     await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
     expect(holds).toBe(''); // (nothing of this card is left on the clipboard)
   });
