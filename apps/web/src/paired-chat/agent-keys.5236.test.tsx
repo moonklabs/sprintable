@@ -404,6 +404,31 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50); });
     expect(q('paired-agent-keys-waiting')).toBeNull();
-    expect(q('paired-agent-keys-notice')?.textContent).toContain('창이 가려져서');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요'); // (a try was out: the stronger word wins over «the window was hidden»)
+  });
+
+  it('⭐ the first request and a try that is still out when [그만두기] is pressed do not hold the job; a try that was out is told as «may have been done», a stop between two tries is silent', async () => {
+    // round 1 never answers
+    let never = true;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : never ? new Promise<Response>(() => undefined) : needs());
+    await mount();
+    await press('paired-agent-keys-make');
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')).toBeNull();
+    // a try with the handle is out
+    never = false;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? new Promise<Response>(() => undefined) : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
+    // between two tries: silent
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? notYet() : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-notice')).toBeNull();
   });
 });

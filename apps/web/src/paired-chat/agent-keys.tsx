@@ -83,8 +83,8 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 type Outcome =
   | { kind: 'done'; res: Response }
   | { kind: 'refused'; code: string }
-  /** asked no more: the person closed it, the window was hidden or left */
-  | { kind: 'stopped' }
+  /** asked no more: the person closed it, the window was hidden or left. `inFlight` = it was stopped while a try WITH the handle was out or its answer was being read, so the work may have been done without this screen knowing */
+  | { kind: 'stopped'; inFlight: boolean }
   /** the phone did not say yes in time (or said no); `maybeDone` = an answer was lost on the way, so the work may have been done without this screen knowing */
   | { kind: 'unanswered'; maybeDone: boolean };
 
@@ -97,10 +97,10 @@ export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n
     method: spec.method, signal, ...(spec.body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: spec.body(handle) }),
   });
   let first: Response;
-  try { first = await send(null); } catch { return signal.aborted ? { kind: 'stopped' } : { kind: 'refused', code: 'unsent' }; }
+  try { first = await raced(signal, send(null)); } catch { return signal.aborted ? { kind: 'stopped', inFlight: false } : { kind: 'refused', code: 'unsent' }; }
   if (first.ok) return { kind: 'done', res: first };
   let said: Awaited<ReturnType<typeof wordOf>>;
-  try { said = await raced(signal, wordOf(first)); } catch { return { kind: 'stopped' }; }
+  try { said = await raced(signal, wordOf(first)); } catch { return { kind: 'stopped', inFlight: false }; }
   if (first.status !== 403 || said.code !== 'secret_op_needs_approval' || said.handle === null || said.number === null) return { kind: 'refused', code: said.code || String(first.status) };
   onNumber(said.number);
   const began = Date.now();
@@ -108,23 +108,23 @@ export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n
   let wait = KEY_POLL_MS;
   for (;;) {
     await pause(wait, signal);
-    if (signal.aborted) return { kind: 'stopped' };
+    if (signal.aborted) return { kind: 'stopped', inFlight: false };
     if (Date.now() - began > KEY_ASK_WINDOW_MS) return { kind: 'unanswered', maybeDone };
     wait = KEY_POLL_MS;
     let res: Response;
-    try { res = await send(said.handle); } catch {
-      if (signal.aborted) return { kind: 'stopped' };
+    try { res = await raced(signal, send(said.handle)); } catch {
+      if (signal.aborted) return { kind: 'stopped', inFlight: true };
       maybeDone = true; // (no answer: the other side MAY have done it)
       continue;
     }
     if (res.ok) return { kind: 'done', res };
     if (res.status === 503) {
       maybeDone = true;
-      try { const later = await raced(signal, readLater(res)); if (later.later && later.ms !== null) wait = Math.max(KEY_POLL_MS, later.ms); } catch { return { kind: 'stopped' }; }
+      try { const later = await raced(signal, readLater(res)); if (later.later && later.ms !== null) wait = Math.max(KEY_POLL_MS, later.ms); } catch { return { kind: 'stopped', inFlight: true }; }
       continue;
     }
     let word: Awaited<ReturnType<typeof wordOf>>;
-    try { word = await raced(signal, wordOf(res)); } catch { return { kind: 'stopped' }; }
+    try { word = await raced(signal, wordOf(res)); } catch { return { kind: 'stopped', inFlight: true }; }
     if (res.status === 403 && word.code === 'secret_op_not_authorized') continue; // (no yes yet — or no for good: the window below ends it)
     return { kind: 'refused', code: word.code || String(res.status) };
   }
@@ -246,7 +246,11 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
       return;
     }
     op.current = null; setWaiting(null);
-    if (out.kind === 'stopped') { if (hidden.current) setNotice({ tone: 'note', text: t('chatOnlyAgentKeysHidden') }); return; }
+    if (out.kind === 'stopped') {
+      if (out.inFlight) { setNotice({ tone: 'failed', text: t(what === 'make' ? 'chatOnlyAgentKeysMaybeMade' : 'chatOnlyAgentKeysMaybeEnded') }); void read(); }
+      else if (hidden.current) setNotice({ tone: 'note', text: t('chatOnlyAgentKeysHidden') });
+      return;
+    }
     if (out.kind === 'refused') { setNotice({ tone: 'failed', text: ((k) => (k === 'notAllowed' ? t('chatOnlyAgentKeysNotAllowed') : k === 'tooMany' ? t('chatOnlyAgentKeysTooMany') : k === 'noAgent' ? t('chatOnlyAgentKeysNoAgent') : t('chatOnlyAgentKeysFailed')))(refusalKind(out.code)) }); return; }
     if (out.kind === 'unanswered') {
       setNotice({ tone: 'failed', text: t(out.maybeDone ? (what === 'make' ? 'chatOnlyAgentKeysMaybeMade' : 'chatOnlyAgentKeysMaybeEnded') : 'chatOnlyAgentKeysDeclined') });
