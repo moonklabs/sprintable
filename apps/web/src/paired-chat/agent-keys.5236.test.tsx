@@ -564,4 +564,31 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
     expect(holds).toBe(''); // (nothing of this card is left on the clipboard)
   });
+
+  it('⭐ an older copy that answers OK after a newer copy (inside the bound) does not take the newer copy\'s place: the newer one is wiped at its own time', async () => {
+    const lands: (() => void)[] = []; let holds = '';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) holds = x; res(); }); }); }, readText: async () => holds } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    await act(async () => { lands[1]?.(); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (A answers OK, after B, inside its 4 s)
+    expect(holds).not.toBe('');
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
+    expect(holds).toBe('');
+  });
+
+  it('a clearing write that never answers gets ONE retry per copy, not more — and a retry after the card is gone clears nothing it cannot read as the key', async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? new Promise<void>(() => undefined) : Promise.resolve(); }, readText: async () => { throw new Error('denied'); } } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await act(async () => { root.unmount(); });
+    await tick(200_000);
+    expect(written).toEqual([SECRET, '']); // (first wipe blind and stuck; the retry cannot read the clipboard, so it writes nothing)
+  });
 });
