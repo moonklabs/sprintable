@@ -185,7 +185,8 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     try {
       const res = await fetchWithAuth(`/api/agents/${agentId}/api-key`);
       if (!res.ok) {
-        const word = await wordOf(res);
+        let wt: ReturnType<typeof setTimeout> | undefined;
+        const word = await Promise.race([wordOf(res), new Promise<never>((_, no) => { wt = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(wt)); // (a refusal whose body never ends is a failed read too)
         if (seq !== readSeq.current || !alive.current) return;
         setKeys(res.status === 403 && (word.code === 'secret_op_forbidden' || word.code === 'gateway_route_not_allowed') ? { state: 'forbidden' } : { state: 'failed' });
         return;

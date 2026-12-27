@@ -470,4 +470,11 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await act(async () => { calls[2]!.fail(); await vi.advanceTimersByTimeAsync(50); });
     expect(q('paired-agent-keys-notice')).toBeNull();
   });
+
+  it('a refused list whose body never ends is a failed read with a retry too', async () => {
+    respond = () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 500, headers: { 'content-type': 'application/json' } });
+    await mount();
+    await tick(21_000);
+    expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
+  });
 });
