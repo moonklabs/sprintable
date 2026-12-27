@@ -82,15 +82,19 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
     if (named !== null) { notBefore = Math.max(notBefore, t + named + LATER_MARGIN_MS); streak = 0; return; }
     if (t >= notBefore) { notBefore = t + LATER_WAITS_MS[Math.min(streak, LATER_WAITS_MS.length - 1)]!; streak += 1; } // (a request answered while the road already waits adds nothing)
   };
-  /** 'free' = ask now · 'probe' = ask now, the others wait for this answer · 'give_up' = this request has waited its patience */
-  const gate = async (began: number, signal: AbortSignal | null | undefined): Promise<'free' | 'probe' | 'give_up'> => {
+  /** 'free' = ask now · 'probe' = ask now and be the one the others wait for (the place is taken HERE, before the caller goes on: two waiters that wake in the same turn must not both be the probe) · 'give_up' = this request has waited its patience */
+  const gate = async (began: number, signal: AbortSignal | null | undefined): Promise<{ turn: 'free' | 'give_up'; release?: undefined } | { turn: 'probe'; release: () => void }> => {
     for (;;) {
-      if (!limited) return 'free';
-      if (Date.now() - began > LATER_PATIENCE_MS) return 'give_up';
+      if (!limited) return { turn: 'free' };
+      if (Date.now() - began > LATER_PATIENCE_MS) return { turn: 'give_up' };
       const pause = notBefore - Date.now();
       if (pause > 0) { await wait(pause, signal); continue; }
-      if (probe !== null) { const left = probe.at + PROBE_MAX_MS - Date.now(); if (left > 0) { await until(probe.done, left, signal); continue; } probe = null; } // (a probe that did not answer in time is let go)
-      return 'probe';
+      if (probe !== null) { const left = probe.at + PROBE_MAX_MS - Date.now(); if (left > 0) { await until(probe.done, left, signal); continue; } } // (a probe that did not answer in time is let go: the place is taken below)
+      let release = (): void => undefined;
+      const mine: { done: Promise<void>; at: number } = { done: undefined as never, at: Date.now() };
+      mine.done = new Promise<void>((resolve) => { release = () => { if (probe === mine) probe = null; resolve(); }; });
+      probe = mine;
+      return { turn: 'probe', release };
     }
   };
   const carried: Fetch = async (input, init) => {
@@ -108,10 +112,9 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
     }
     const began = Date.now(); let laters = 0;
     for (;;) {
-      const turn = await gate(began, init?.signal);
-      if (turn === 'give_up') return laterUnsent();
-      let release = (): void => undefined;
-      if (turn === 'probe') { const mine: { done: Promise<void>; at: number } = { done: undefined as never, at: Date.now() }; mine.done = new Promise<void>((resolve) => { release = () => { if (probe === mine) probe = null; resolve(); }; }); probe = mine; }
+      const got = await gate(began, init?.signal);
+      if (got.turn === 'give_up') return laterUnsent();
+      const release = got.release ?? ((): void => undefined);
       try {
         const res = await plain(url, init);
         if (res.status !== 503) { limited = false; streak = 0; return res; }

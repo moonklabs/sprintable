@@ -66,9 +66,10 @@ describe('503 «later»', () => {
     const a = f('/api/conversations/c1'); await vi.advanceTimersByTimeAsync(0); const b = f('/api/conversations/c2'); const c = f('/api/conversations/c3');
     await vi.advanceTimersByTimeAsync(2_500); expect(plain, 'one probe went out and does not answer').toHaveBeenCalledTimes(2); expect(open).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(PROBE_MAX_MS); expect(plain, 'a request takes over the probe place').toHaveBeenCalledTimes(3); expect(open).toHaveLength(2);
-    open[0]!(ok()); await vi.advanceTimersByTimeAsync(0); expect(plain, 'the late answer of the first probe does not open the way for the third request').toHaveBeenCalledTimes(3);
+    open[0]!(laterFor(2_000)); await vi.advanceTimersByTimeAsync(0); const d = f('/api/conversations/c4'); await vi.advanceTimersByTimeAsync(3_000);
+    expect(plain, 'the late answer of the first probe frees nothing it does not own: the request that comes now waits for the probe that is asked').toHaveBeenCalledTimes(3);
     open[1]!(ok()); await vi.advanceTimersByTimeAsync(0); await vi.advanceTimersByTimeAsync(0); open.slice(2).forEach((r) => r(ok()));
-    expect([(await a).status, (await b).status, (await c).status]).toEqual([200, 200, 200]);
+    expect([(await a).status, (await b).status, (await c).status, (await d).status]).toEqual([200, 200, 200, 200]);
   });
 
   it('⭐5268 new page + older app (a «later» with NO time): the road waits on the ladder, ONCE for all — twenty requests do not each climb it', async () => {
