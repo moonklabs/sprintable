@@ -1,0 +1,345 @@
+'use client';
+
+// story 5236 (P3 · the keys of one agent on a CONNECTED computer) — the card inside the one agent's screen: the keys that are alive (a prefix and dates), «make a new key» and «end» one key.
+// The three requests are rows of the allow table (contracts/wp-gateway-allow-v1.json: `GET · POST /api/agents/{id}/api-key`, `DELETE /api/agents/{id}/api-key/{keyId}`); the SERVER decides who may (a connection the owner
+// made himself, owner/admin, an agent inside the pairing) and answers a refusal in a word — this screen only says the word in people's language.
+// A make and an end are two rounds (services/gateway_agent_keys.py): round 1 = the same request without `request_handle` → 403 `secret_op_needs_approval` with a handle and a 4-digit number (no secret, no argument echoed);
+// the owner's PHONE shows the whole request and the number; round 2 = the same body + the handle, asked again every KEY_POLL_MS until the phone said yes (the server answers `secret_op_not_authorized` until then).
+// The plaintext key: it lives in ONE place — the state of the dialog that shows it — and nowhere else (no store · no console · no address · no error report). Closing the dialog, leaving the agent, or the window going away
+// erases it, and what was copied is wiped from the clipboard 60 s after the copy (or at once when the dialog closes).
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { Banner } from '@/components/ds/banner';
+import { Button } from '@/components/ds/button';
+import { Checkbox } from '@/components/ds/checkbox';
+import { Chip } from '@/components/ds/chip';
+import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ds/dialog';
+import { Input } from '@/components/ds/input';
+import { NativeSelect } from '@/components/ds/select';
+import { copyTextSafely } from '@/lib/clipboard';
+import { fetchWithAuth } from '@/lib/db/client';
+import { TEMP_TOOLSET_CATALOG } from '@/lib/toolset-catalog';
+import { readLater } from './carried-fetch';
+
+/** how often «has the phone said yes?» is asked: 6 s = at most 10 a minute, a part of the road's own 60 a minute (story 5268) — a «later» answer's own time is followed when it is longer */
+export const KEY_POLL_MS = 6_000;
+/** the phone has 60 s to say yes (the server's REQUEST_OPEN_S); asking goes on a little longer than that and then stops */
+export const KEY_ASK_WINDOW_MS = 65_000;
+/** what was copied is wiped this long after the copy */
+export const KEY_CLIPBOARD_CLEAR_MS = 60_000;
+/** the create answer's body must arrive within this long once its headers did */
+const BODY_WITHIN_MS = 20_000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HANDLE = /^[0-9a-zA-Z_-]{8,128}$/;
+const CODE4 = /^\d{4}$/;
+const EXPIRY_DAYS = { '30d': 30, '90d': 90, '180d': 180, '365d': 365 } as const;
+type ExpiryChoice = keyof typeof EXPIRY_DAYS;
+
+/** the groups a key may be given on a connected computer: every ordinary group (`core` is always in, the dangerous `admin` group is not offered here) */
+const GROUPS = TEMP_TOOLSET_CATALOG.groups.filter((g) => !g.is_core && !g.is_destructive).map((g) => g.key);
+
+export interface KeyRow { id: string; key_prefix: string; created_at: string | null; expires_at: string | null; revoked_at: string | null }
+
+/** one entry of the list answer, or null when it is not a key the card can draw (prefix and dates only: the answer never holds a value) */
+export function asKey(x: unknown): KeyRow | null {
+  if (typeof x !== 'object' || x === null) return null;
+  const r = x as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !UUID.test(r.id) || typeof r.key_prefix !== 'string') return null;
+  const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+  return { id: r.id, key_prefix: r.key_prefix, created_at: text(r.created_at), expires_at: text(r.expires_at), revoked_at: text(r.revoked_at) };
+}
+
+/** the word of a refusal (`error.code`) — never the body */
+async function wordOf(res: Response): Promise<{ code: string; handle: string | null; number: string | null }> {
+  try {
+    const e = ((await res.json()) as { error?: { code?: unknown; request_handle?: unknown; confirm_code?: unknown } }).error;
+    return {
+      code: typeof e?.code === 'string' ? e.code : '',
+      handle: typeof e?.request_handle === 'string' && HANDLE.test(e.request_handle) ? e.request_handle : null,
+      number: typeof e?.confirm_code === 'string' && CODE4.test(e.confirm_code) ? e.confirm_code : null,
+    };
+  } catch { return { code: '', handle: null, number: null }; }
+}
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) { resolve(); return; }
+    const done = (): void => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+type Outcome =
+  | { kind: 'done'; res: Response }
+  | { kind: 'refused'; code: string }
+  /** asked no more: the person closed it, the window was hidden or left */
+  | { kind: 'stopped' }
+  /** the phone did not say yes in time (or said no); `maybeDone` = an answer was lost on the way, so the work may have been done without this screen knowing */
+  | { kind: 'unanswered'; maybeDone: boolean };
+
+/** `body` is built for each asking: the handle goes INTO the body of a make (a DELETE has no body and carries it in the address) */
+export interface Spec { method: 'POST' | 'DELETE'; url: (handle: string | null) => string; body?: (handle: string | null) => string }
+
+/** the two rounds of one make / end. `onNumber` is told the 4-digit number the phone shows. Everything it asks is asked once at a time and never faster than KEY_POLL_MS. */
+export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n: string) => void): Promise<Outcome> {
+  const send = (handle: string | null): Promise<Response> => fetchWithAuth(spec.url(handle), {
+    method: spec.method, signal, ...(spec.body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: spec.body(handle) }),
+  });
+  let first: Response;
+  try { first = await send(null); } catch { return signal.aborted ? { kind: 'stopped' } : { kind: 'refused', code: 'unsent' }; }
+  if (first.ok) return { kind: 'done', res: first };
+  const said = await wordOf(first);
+  if (first.status !== 403 || said.code !== 'secret_op_needs_approval' || said.handle === null || said.number === null) return { kind: 'refused', code: said.code || String(first.status) };
+  onNumber(said.number);
+  const began = Date.now();
+  let maybeDone = false;
+  let wait = KEY_POLL_MS;
+  for (;;) {
+    await pause(wait, signal);
+    if (signal.aborted) return { kind: 'stopped' };
+    if (Date.now() - began > KEY_ASK_WINDOW_MS) return { kind: 'unanswered', maybeDone };
+    wait = KEY_POLL_MS;
+    let res: Response;
+    try { res = await send(said.handle); } catch {
+      if (signal.aborted) return { kind: 'stopped' };
+      maybeDone = true; // (no answer: the other side MAY have done it)
+      continue;
+    }
+    if (res.ok) return { kind: 'done', res };
+    if (res.status === 503) {
+      const later = await readLater(res);
+      maybeDone = true;
+      if (later.later && later.ms !== null) wait = Math.max(KEY_POLL_MS, later.ms);
+      continue;
+    }
+    const word = await wordOf(res);
+    if (res.status === 403 && word.code === 'secret_op_not_authorized') continue; // (no yes yet — or no for good: the window below ends it)
+    return { kind: 'refused', code: word.code || String(res.status) };
+  }
+}
+
+/** what the person is told for a refusal: «the phone did not say yes» is the case that is not an error of the screen */
+function refusalKey(code: string): 'chatOnlyAgentKeysNotAllowed' | 'chatOnlyAgentKeysNoAgent' | 'chatOnlyAgentKeysTooMany' | 'chatOnlyAgentKeysFailed' {
+  if (code === 'secret_op_forbidden' || code === 'gateway_route_not_allowed') return 'chatOnlyAgentKeysNotAllowed';
+  if (code === 'secret_op_rate_limited') return 'chatOnlyAgentKeysTooMany';
+  if (code === '404') return 'chatOnlyAgentKeysNoAgent';
+  return 'chatOnlyAgentKeysFailed';
+}
+
+type Notice = { tone: 'failed' | 'note'; text: string };
+type Waiting = { what: 'make' | 'end'; number: string | null };
+/** the plaintext — exists only as the state of the dialog that shows it */
+interface Shown { apiKey: string; mcp: string | null }
+
+export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agentName: string }) {
+  const t = useTranslations('chats');
+  const ts = useTranslations('settings');
+  const ta = useTranslations('agents');
+  const tc = useTranslations('common');
+  const scopeId = useId();
+  const expiryId = useId();
+  const dialogTitleId = useId();
+  const [keys, setKeys] = useState<{ state: 'loading' } | { state: 'failed' } | { state: 'forbidden' } | { state: 'ready'; value: KeyRow[] }>({ state: 'loading' });
+  const [scope, setScope] = useState<string[]>(GROUPS);
+  const [expiry, setExpiry] = useState<ExpiryChoice>('90d');
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [endTarget, setEndTarget] = useState<KeyRow | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [copied, setCopied] = useState(false);
+  const alive = useRef(true);
+  const op = useRef<AbortController | null>(null);
+  const readSeq = useRef(0);
+  const wipe = useRef<{ timer: ReturnType<typeof setTimeout>; text: string } | null>(null);
+  const hidden = useRef(false); // the asking was stopped because the window was hidden
+
+  /** wipes the clipboard of what this card copied — only when it still holds exactly that (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped) */
+  const wipeNow = useCallback(async (): Promise<void> => {
+    const held = wipe.current; wipe.current = null;
+    if (!held) return;
+    clearTimeout(held.timer);
+    try {
+      const clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+      if (!clip?.writeText) return;
+      try { if ((await clip.readText()) !== held.text) return; } catch { /* (cannot be read: wiped below) */ }
+      await clip.writeText('');
+    } catch { /* (a refusal is all there is: the 60 s are a reduction, not a promise) */ }
+  }, []);
+
+  const read = useCallback(async () => {
+    const seq = ++readSeq.current;
+    try {
+      const res = await fetchWithAuth(`/api/agents/${agentId}/api-key`);
+      if (!res.ok) {
+        const word = await wordOf(res);
+        if (seq !== readSeq.current || !alive.current) return;
+        setKeys(res.status === 403 && (word.code === 'secret_op_forbidden' || word.code === 'gateway_route_not_allowed') ? { state: 'forbidden' } : { state: 'failed' });
+        return;
+      }
+      const list = ((await res.json()) as { data?: unknown }).data;
+      if (!Array.isArray(list)) throw new Error('shape');
+      if (seq !== readSeq.current || !alive.current) return;
+      setKeys({ state: 'ready', value: list.map(asKey).filter((k): k is KeyRow => k !== null && k.revoked_at === null) });
+    } catch { if (seq === readSeq.current && alive.current) setKeys({ state: 'failed' }); }
+  }, [agentId]);
+  useEffect(() => { void read(); }, [read]);
+
+  // leaving (another agent · the window going away): nothing in flight is kept, the plaintext and what was copied go
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; op.current?.abort(); void wipeNow(); };
+  }, [wipeNow]);
+
+  // a window that is hidden stops asking at once
+  useEffect(() => {
+    if (waiting === null) return undefined;
+    const onChange = (): void => { if (document.visibilityState === 'hidden') { hidden.current = true; op.current?.abort(); } };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, [waiting]);
+
+  const run = useCallback(async (what: 'make' | 'end', spec: Spec) => {
+    op.current?.abort();
+    const ctl = new AbortController(); op.current = ctl; hidden.current = false;
+    setNotice(null); setWaiting({ what, number: null });
+    let out: Outcome;
+    try { out = await askWithPhone(spec, ctl.signal, (n) => { if (alive.current && op.current === ctl) setWaiting({ what, number: n }); }); } catch { out = { kind: 'refused', code: 'unsent' }; }
+    if (!alive.current || op.current !== ctl) return;
+    op.current = null; setWaiting(null);
+    if (out.kind === 'stopped') { if (hidden.current) setNotice({ tone: 'note', text: t('chatOnlyAgentKeysHidden') }); return; }
+    if (out.kind === 'refused') { setNotice({ tone: 'failed', text: t(refusalKey(out.code)) }); return; }
+    if (out.kind === 'unanswered') {
+      setNotice({ tone: 'failed', text: t(out.maybeDone ? (what === 'make' ? 'chatOnlyAgentKeysMaybeMade' : 'chatOnlyAgentKeysMaybeEnded') : 'chatOnlyAgentKeysDeclined') });
+      if (out.maybeDone) void read();
+      return;
+    }
+    if (what === 'end') { setNotice({ tone: 'note', text: t('chatOnlyAgentKeysEnded') }); void read(); return; }
+    let got: { apiKey: string; mcp: string | null } | null = null;
+    try {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const body = await Promise.race([out.res.json(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
+      const mcp = body.data?.mcp_config;
+      if (typeof body.data?.api_key === 'string' && body.data.api_key) got = { apiKey: body.data.api_key, mcp: mcp == null ? null : typeof mcp === 'string' ? mcp : JSON.stringify(mcp, null, 2) };
+    } catch { got = null; }
+    if (!alive.current) return;
+    void read();
+    if (got === null) { setNotice({ tone: 'failed', text: t('chatOnlyAgentKeysMaybeMade') }); return; }
+    setCopied(false);
+    setShown(got);
+  }, [read, t]);
+
+  const make = (): void => {
+    const days = EXPIRY_DAYS[expiry];
+    // (the time is taken ONCE, here, in whole seconds: the phone shows it and the server binds the yes to it — every asking afterwards carries this same text)
+    const expiresAt = new Date(Math.floor(Date.now() / 1000) * 1000 + days * 86_400_000).toISOString();
+    const chosen = [...scope].sort();
+    void run('make', { method: 'POST', url: () => `/api/agents/${agentId}/api-key`, body: (h) => JSON.stringify(h === null ? { scope: chosen, expires_at: expiresAt } : { scope: chosen, expires_at: expiresAt, request_handle: h }) });
+  };
+  const end = (key: KeyRow): void => {
+    void run('end', { method: 'DELETE', url: (h) => `/api/agents/${agentId}/api-key/${key.id}${h === null ? '' : `?request_handle=${encodeURIComponent(h)}`}` });
+  };
+  const stop = (): void => { op.current?.abort(); op.current = null; setWaiting(null); };
+
+  const closeShown = (): void => { setShown(null); setCopied(false); void wipeNow(); };
+  const copy = async (text: string): Promise<void> => {
+    const r = await copyTextSafely(text);
+    if (!alive.current) return;
+    if (!r.ok) { setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
+    if (wipe.current) clearTimeout(wipe.current.timer);
+    wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) };
+    setCopied(true);
+  };
+  const onboarding = shown ? ts('agentApiKeyOnboardingMessageBase', { agentName, apiKey: shown.apiKey, llmsUrl: 'https://app.sprintable.ai/llms.txt' }) + (shown.mcp ? ts('agentApiKeyOnboardingMessageMcpSuffix', { mcpConfig: shown.mcp }) : '') : '';
+
+  const busy = waiting !== null;
+  const active = keys.state === 'ready' ? keys.value : [];
+  const toggle = (g: string, on: boolean): void => setScope((cur) => (on ? [...cur, g] : cur.filter((x) => x !== g)));
+
+  return (
+    <section className="flex min-w-0 flex-col gap-3" aria-label={t('chatOnlyAgentKeysTitle')} data-testid="paired-agent-keys">
+      <h3 className="m-0 text-ds-body font-medium text-ds-ink">{t('chatOnlyAgentKeysTitle')}</h3>
+      {keys.state === 'forbidden' ? <Banner tone="note">{t('chatOnlyAgentKeysNotAllowed')}</Banner> : null}
+      {keys.state === 'failed' ? <Banner tone="failed" action={<Button type="button" variant="secondary" onClick={() => { setKeys({ state: 'loading' }); void read(); }}>{tc('retry')}</Button>}>{t('chatOnlyAgentKeysListFailed')}</Banner> : null}
+      {notice ? <div data-testid="paired-agent-keys-notice"><Banner tone={notice.tone} onDismiss={() => setNotice(null)}>{notice.text}</Banner></div> : null}
+      {waiting ? (
+        <div data-testid="paired-agent-keys-waiting">
+          <Banner tone="needs-hand" action={<Button type="button" variant="secondary" onClick={stop} data-testid="paired-agent-keys-stop">{t('chatOnlyAgentKeysStop')}</Button>}>
+            {waiting.number === null ? t('chatOnlyAgentKeysSending') : <>{t('chatOnlyAgentKeysWaiting')} <strong data-testid="paired-agent-keys-number">{t('chatOnlyAgentKeysNumber', { number: waiting.number })}</strong></>}
+          </Banner>
+        </div>
+      ) : null}
+      {keys.state === 'ready' ? (
+        active.length === 0 ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agent-keys-empty">{t('chatOnlyAgentKeysEmpty')}</p> : (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {active.map((k) => (
+              <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-ds-control bg-ds-surface-sunk p-3" data-testid="paired-agent-keys-row">
+                <div className="min-w-0">
+                  <p className="m-0 font-mono text-ds-small text-ds-ink">{k.key_prefix}...</p>
+                  {k.expires_at ? <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysExpires', { date: k.expires_at.slice(0, 10) })}</p> : null}
+                </div>
+                <Button type="button" variant="danger" disabled={busy} onClick={() => setEndTarget(k)} data-testid="paired-agent-keys-end">{t('chatOnlyAgentKeysEnd')}</Button>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : null}
+      {keys.state === 'ready' ? (
+        <div className="flex flex-col gap-3" data-testid="paired-agent-keys-form">
+          <fieldset className="m-0 min-w-0 border-0 p-0">
+            <legend id={scopeId} className="mb-1 text-ds-small font-medium text-ds-ink">{ta('toolPermissions.title')}</legend>
+            <p className="m-0 mb-1 text-ds-small text-ds-ink-3">{ta('toolPermissions.coreAlways')}</p>
+            <div className="flex max-h-48 flex-col gap-1 overflow-y-auto" role="group" aria-labelledby={scopeId}>
+              {GROUPS.map((g) => <Checkbox key={g} label={ta(`toolPermissions.groups.${g}`)} checked={scope.includes(g)} disabled={busy} onCheckedChange={(on) => toggle(g, on)} />)}
+            </div>
+          </fieldset>
+          <div>
+            <label htmlFor={expiryId} className="mb-1 block text-ds-small font-medium text-ds-ink">{ts('agentApiKeyExpiryLabel')}</label>
+            <NativeSelect id={expiryId} className="w-48" value={expiry} disabled={busy} onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}>
+              <option value="30d">{ts('agentApiKeyExpiry30d')}</option>
+              <option value="90d">{ts('agentApiKeyExpiry90d')}</option>
+              <option value="180d">{ts('agentApiKeyExpiry180d')}</option>
+              <option value="365d">{ts('agentApiKeyExpiry365d')}</option>
+            </NativeSelect>
+          </div>
+          {active.length > 0 ? <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysReplaces')}</p> : null}
+          <div><Button type="button" variant="primary" disabled={busy || scope.length === 0} onClick={make} data-testid="paired-agent-keys-make">{active.length > 0 ? ts('agentApiKeyReplaceCta') : ts('agentApiKeyGenerate')}</Button></div>
+          <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysPhoneNote')}</p>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={endTarget !== null}
+        onOpenChange={(open) => { if (!open) setEndTarget(null); }}
+        title={ts('agentApiKeySingleRevokeDialogTitle')}
+        description={t('chatOnlyAgentKeysEndBody', { prefix: endTarget?.key_prefix ?? '' })}
+        cancelLabel={tc('cancel')}
+        confirmLabel={t('chatOnlyAgentKeysEndConfirm')}
+        tone="danger"
+        onConfirm={() => { const k = endTarget; setEndTarget(null); if (k) end(k); }}
+      />
+
+      <Dialog open={shown !== null} onOpenChange={(open) => { if (!open) closeShown(); }}>
+        <DialogContent className="sm:max-w-lg" aria-labelledby={dialogTitleId}>
+          <DialogHeader>
+            <DialogTitle id={dialogTitleId}>{ts('agentApiKeyGeneratedTitle')}</DialogTitle>
+            <DialogDescription>{ts('agentApiKeyShownOnce')}</DialogDescription>
+          </DialogHeader>
+          {shown ? (
+            <div className="flex flex-col gap-3">
+              <label htmlFor="paired-agent-keys-value" className="text-ds-small font-medium text-ds-ink">{ts('agentApiKeyFieldLabel')}</label>
+              <div className="flex gap-2">
+                <Input id="paired-agent-keys-value" value={shown.apiKey} readOnly className="font-mono" onFocus={(e) => e.currentTarget.select()} />
+                <Button type="button" variant="secondary" className="shrink-0" onClick={() => { void copy(shown.apiKey); }} data-testid="paired-agent-keys-copy">{copied ? ts('agentApiKeyKeyCopiedLabel') : ts('agentApiKeyCopyKeyCta')}</Button>
+              </div>
+              <Button type="button" variant="secondary" onClick={() => { void copy(onboarding); }} data-testid="paired-agent-keys-copy-onboarding">{ts('agentApiKeyCopyOnboardingCta')}</Button>
+              <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysClipboard')}</p>
+            </div>
+          ) : null}
+          <DialogFooter><Button type="button" variant="primary" onClick={closeShown} data-testid="paired-agent-keys-done">{ts('agentApiKeyDone')}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}

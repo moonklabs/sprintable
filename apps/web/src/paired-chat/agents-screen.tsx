@@ -1,9 +1,9 @@
 'use client';
 
 // story 5228 (AC2 · the agents of the main computer, read only) — the AGENTS of the person's pairing in one screen that fits a cell of the menu: a list (a face, a name, whether it is connected) and, one press in, one
-// agent (its name, role, runtime, whether it is connected and whether it is reachable now). It only READS: the two lines it asks are rows of the allow table (contracts/wp-gateway-allow-v1.json: `GET /api/team-members` ·
-// `GET /api/team-members/{id}`), and the server answers a second computer with agents only and in ten cells (no setting, no key, no webhook, no person). There is NO button to change, recruit, retire or give a key
-// to an agent here: those stay on the main computer (story 5236 decides if and how a key is ever made from here) — the one line at the top says so, in place of the buttons.
+// agent (its name, role, runtime, whether it is connected and whether it is reachable now). The agent's SETTINGS are only READ: the two lines it asks are rows of the allow table (contracts/wp-gateway-allow-v1.json: `GET /api/team-members` ·
+// `GET /api/team-members/{id}`), and the server answers a second computer with agents only and in ten cells (no setting, no key, no webhook, no person). There is NO button to change, recruit or retire an agent here: those stay on the main computer
+// — the one line says so. The KEYS of one agent are made and ended in `agent-keys.tsx` (story 5236 P3 · the owner's phone says yes to each).
 // The cell draws only inside itself: no tab bar, no address, no heading of its own; the rows are the web's ds `ListRow`, the face the ds `Avatar`, the empty / failed states the ds ones.
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -16,6 +16,7 @@ import { ErrorState } from '@/components/ds/error-state';
 import { ListRow } from '@/components/ds/list-row';
 import { fetchWithAuth } from '@/lib/db/client';
 import { isSystemPublisher, runtimeLabel } from '@/lib/runtime-capabilities';
+import { PairedAgentKeys } from './agent-keys';
 
 /** the ten cells the server tells a second computer about an agent (`GATEWAY_AGENT_FIELDS`), read here as far as the screen draws them */
 export interface AgentRow {
@@ -115,6 +116,7 @@ function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
           </div>
           <div><StateChip agent={agent} /></div>
           {isSystemPublisher(agent.runtime_type) ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agents-system">{ta('systemPublisherNeutralDescription')}</p> : null}
+          {isSystemPublisher(agent.runtime_type) ? null : <PairedAgentKeys agentId={agent.id} agentName={agent.name ?? t('chatOnlyAgentsUnnamed')} />}
           <div data-testid="paired-agents-note"><Banner tone="info">{t('chatOnlyAgentsMainComputer')}</Banner></div>
         </section>
       )}
