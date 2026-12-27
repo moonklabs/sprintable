@@ -293,7 +293,12 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     if (wipe.current) clearTimeout(wipe.current.timer);
     wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) }; // (registered BEFORE the write: a write that never answers may still land later, and the close · the 60 s wipe it)
     let r: Awaited<ReturnType<typeof copyTextSafely>>;
-    try { r = await within(CLIPBOARD_WITHIN_MS * 2, copyTextSafely(text)); } catch { r = { ok: false } as Awaited<ReturnType<typeof copyTextSafely>>; }
+    const writing = copyTextSafely(text);
+    try { r = await within(CLIPBOARD_WITHIN_MS * 2, writing); } catch {
+      r = { ok: false } as Awaited<ReturnType<typeof copyTextSafely>>;
+      // (the write gave no answer in time and the person is told «copy failed» — but if it lands later it is wiped, right when it lands)
+      void writing.then((late) => { if (late.ok) { wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) }; void wipeNow(); } });
+    }
     if (!r.ok) { if (alive.current && gen === shownGen.current && seq === copySeq.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
     if (wipe.current) clearTimeout(wipe.current.timer);
     wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) }; // (again, after the write: a close that came while it was out has already used the first)

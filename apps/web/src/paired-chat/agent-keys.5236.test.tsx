@@ -535,4 +535,18 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(4_500);
     expect(q('paired-agent-keys-notice')).not.toBeNull();
   });
+
+  it('⭐ a copy write that lands AFTER the 4 s bound (and after the dialog closed) is wiped when it lands', async () => {
+    const written: string[] = []; let land: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? Promise.resolve() : new Promise<void>((res) => { land = () => res(); }); }, readText: async () => (written.includes(SECRET) ? SECRET : '') } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(6_000);
+    const before = written.filter((x) => x === '').length;
+    await act(async () => { land?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(written.filter((x) => x === '').length).toBeGreaterThan(before);
+  });
 });
