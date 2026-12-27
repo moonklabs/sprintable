@@ -439,4 +439,35 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await press('paired-agent-keys-stop');
     expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
   });
+
+  it('a list whose body never ends is a failed read with a retry (not a card that loads for ever)', async () => {
+    respond = () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    await mount();
+    expect(document.body.textContent).not.toContain('키 목록을 불러오지 못했어요');
+    await tick(21_000);
+    expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
+  });
+
+  it('a copy that fails late tells nothing when its dialog is gone or a newer copy came after it', async () => {
+    const calls: { text: string; fail: () => void; ok: () => void }[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => (x === '' ? Promise.resolve() : new Promise<void>((res, rej) => { calls.push({ text: x, ok: () => res(), fail: () => rej(new Error('no')) }); })), readText: async () => '' } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) }); // (the old-style copy fails too: the copy as a whole fails)
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    // an older copy fails after a newer one was pressed
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    await act(async () => { calls[0]!.fail(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-notice')).toBeNull();
+    // the last copy fails with its dialog still open: told
+    await act(async () => { calls[1]!.fail(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-notice')).not.toBeNull();
+    // a copy that fails after the dialog was closed: not told
+    await act(async () => { q('paired-agent-keys-notice')!.querySelector('button')?.click(); });
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await act(async () => { calls[2]!.fail(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-notice')).toBeNull();
+  });
 });

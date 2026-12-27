@@ -165,6 +165,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const readSeq = useRef(0);
   const wipe = useRef<{ timer: ReturnType<typeof setTimeout>; text: string } | null>(null);
   const hidden = useRef(false); // the asking was stopped because the window was hidden
+  const copySeq = useRef(0); // one number per copy press: only the LAST copy may tell the person that it failed
   const shownGen = useRef(0); // one number per dialog: a copy that finishes after its dialog was closed wipes at once
 
   /** wipes the clipboard of what this card copied — only when it still holds exactly that (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped), the same two ways the copy was made (the clipboard API, then the old-style copy) */
@@ -189,7 +190,8 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
         setKeys(res.status === 403 && (word.code === 'secret_op_forbidden' || word.code === 'gateway_route_not_allowed') ? { state: 'forbidden' } : { state: 'failed' });
         return;
       }
-      const list = ((await res.json()) as { data?: unknown }).data;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const list = ((await Promise.race([res.json(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer))) as { data?: unknown }).data; // (a list whose body never ends is a failed read with its [다시 시도], not a card that loads for ever)
       if (!Array.isArray(list)) throw new Error('shape');
       if (seq !== readSeq.current || !alive.current) return;
       setNow(Date.now());
@@ -275,8 +277,9 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const closeShown = (): void => { shownGen.current += 1; setShown(null); setCopied(false); void wipeNow(); };
   const copy = async (text: string): Promise<void> => {
     const gen = shownGen.current;
+    const seq = ++copySeq.current;
     const r = await copyTextSafely(text);
-    if (!r.ok) { if (alive.current && gen === shownGen.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
+    if (!r.ok) { if (alive.current && gen === shownGen.current && seq === copySeq.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
     if (wipe.current) clearTimeout(wipe.current.timer);
     wipe.current = { text, timer: setTimeout(() => { void wipeNow(); }, KEY_CLIPBOARD_CLEAR_MS) };
     if (!alive.current || gen !== shownGen.current) { void wipeNow(); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
