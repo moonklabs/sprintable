@@ -6340,6 +6340,7 @@
     "chatOnlyAgentKeysEmpty": "지금 쓸 수 있는 키가 없어요.",
     "chatOnlyAgentKeysExpires": "{date}까지 쓸 수 있어요",
     "chatOnlyAgentKeysEnd": "끄기",
+    "chatOnlyAgentKeysEndOne": "키 {n}번({prefix}...) 끄기",
     "chatOnlyAgentKeysEndBody": "{prefix}... 키를 끄면 이 키로 들어오던 에이전트는 바로 멈춰요. 폰에서 한 번 승인해야 해요.",
     "chatOnlyAgentKeysEndConfirm": "끄기 요청",
     "chatOnlyAgentKeysReplaces": "새 키를 만들면 지금 쓰는 키는 꺼져요.",

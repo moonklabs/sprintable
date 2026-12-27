@@ -12,7 +12,6 @@ import { useTranslations } from 'next-intl';
 import { Banner } from '@/components/ds/banner';
 import { Button } from '@/components/ds/button';
 import { Checkbox } from '@/components/ds/checkbox';
-import { Chip } from '@/components/ds/chip';
 import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ds/dialog';
 import { Input } from '@/components/ds/input';
 import { NativeSelect } from '@/components/ds/select';
@@ -120,12 +119,12 @@ export async function askWithPhone(spec: Spec, signal: AbortSignal, onNumber: (n
   }
 }
 
-/** what the person is told for a refusal: «the phone did not say yes» is the case that is not an error of the screen */
-function refusalKey(code: string): 'chatOnlyAgentKeysNotAllowed' | 'chatOnlyAgentKeysNoAgent' | 'chatOnlyAgentKeysTooMany' | 'chatOnlyAgentKeysFailed' {
-  if (code === 'secret_op_forbidden' || code === 'gateway_route_not_allowed') return 'chatOnlyAgentKeysNotAllowed';
-  if (code === 'secret_op_rate_limited') return 'chatOnlyAgentKeysTooMany';
-  if (code === '404') return 'chatOnlyAgentKeysNoAgent';
-  return 'chatOnlyAgentKeysFailed';
+/** which of the person's words a refusal is told in: «the phone did not say yes» is the case that is not an error of the screen */
+function refusalKind(code: string): 'notAllowed' | 'tooMany' | 'noAgent' | 'failed' {
+  if (code === 'secret_op_forbidden' || code === 'gateway_route_not_allowed') return 'notAllowed';
+  if (code === 'secret_op_rate_limited') return 'tooMany';
+  if (code === '404') return 'noAgent';
+  return 'failed';
 }
 
 type Notice = { tone: 'failed' | 'note'; text: string };
@@ -209,7 +208,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     if (!alive.current || op.current !== ctl) return;
     op.current = null; setWaiting(null);
     if (out.kind === 'stopped') { if (hidden.current) setNotice({ tone: 'note', text: t('chatOnlyAgentKeysHidden') }); return; }
-    if (out.kind === 'refused') { setNotice({ tone: 'failed', text: t(refusalKey(out.code)) }); return; }
+    if (out.kind === 'refused') { setNotice({ tone: 'failed', text: ((k) => (k === 'notAllowed' ? t('chatOnlyAgentKeysNotAllowed') : k === 'tooMany' ? t('chatOnlyAgentKeysTooMany') : k === 'noAgent' ? t('chatOnlyAgentKeysNoAgent') : t('chatOnlyAgentKeysFailed')))(refusalKind(out.code)) }); return; }
     if (out.kind === 'unanswered') {
       setNotice({ tone: 'failed', text: t(out.maybeDone ? (what === 'make' ? 'chatOnlyAgentKeysMaybeMade' : 'chatOnlyAgentKeysMaybeEnded') : 'chatOnlyAgentKeysDeclined') });
       if (out.maybeDone) void read();
@@ -273,13 +272,13 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
       {keys.state === 'ready' ? (
         active.length === 0 ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agent-keys-empty">{t('chatOnlyAgentKeysEmpty')}</p> : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {active.map((k) => (
+            {active.map((k, index) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-ds-control bg-ds-surface-sunk p-3" data-testid="paired-agent-keys-row">
                 <div className="min-w-0">
                   <p className="m-0 font-mono text-ds-small text-ds-ink">{k.key_prefix}...</p>
                   {k.expires_at ? <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysExpires', { date: k.expires_at.slice(0, 10) })}</p> : null}
                 </div>
-                <Button type="button" variant="danger" disabled={busy} onClick={() => setEndTarget(k)} data-testid="paired-agent-keys-end">{t('chatOnlyAgentKeysEnd')}</Button>
+                <Button type="button" variant="danger" disabled={busy} onClick={() => setEndTarget(k)} aria-label={t('chatOnlyAgentKeysEndOne', { n: index + 1, prefix: k.key_prefix })} data-testid="paired-agent-keys-end">{t('chatOnlyAgentKeysEnd')}</Button>
               </li>
             ))}
           </ul>
@@ -290,7 +289,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend id={scopeId} className="mb-1 text-ds-small font-medium text-ds-ink">{ta('toolPermissions.title')}</legend>
             <p className="m-0 mb-1 text-ds-small text-ds-ink-3">{ta('toolPermissions.coreAlways')}</p>
-            <div className="flex max-h-48 flex-col gap-1 overflow-y-auto" role="group" aria-labelledby={scopeId}>
+            <div className="focus-inset flex max-h-48 flex-col gap-1 overflow-y-auto" role="group" aria-labelledby={scopeId}>
               {GROUPS.map((g) => <Checkbox key={g} label={ta(`toolPermissions.groups.${g}`)} checked={scope.includes(g)} disabled={busy} onCheckedChange={(on) => toggle(g, on)} />)}
             </div>
           </fieldset>

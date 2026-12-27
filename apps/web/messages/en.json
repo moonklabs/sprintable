@@ -6340,6 +6340,7 @@
     "chatOnlyAgentKeysEmpty": "There is no key you can use right now.",
     "chatOnlyAgentKeysExpires": "Works until {date}",
     "chatOnlyAgentKeysEnd": "End",
+    "chatOnlyAgentKeysEndOne": "End key {n} ({prefix}...)",
     "chatOnlyAgentKeysEndBody": "When you end the key {prefix}..., the agent that comes in with it stops at once. You approve this once on your phone.",
     "chatOnlyAgentKeysEndConfirm": "Ask to end",
     "chatOnlyAgentKeysReplaces": "Making a new key ends the key you use now.",
