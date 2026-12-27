@@ -1,0 +1,638 @@
+// @vitest-environment jsdom
+//
+// story 5236 (P3) — the KEYS card of one agent on a connected computer (`PairedAgentKeys`): make · end a key, each by the owner's phone. What is held here:
+//  · the two rounds (the same request, then again with the handle), every request a row of the allow table, the argument fixed once (the same scope · the same expiry in every asking);
+//  · asking again is slow (never more than 12 in a minute — it shares the road's 60) and STOPS at once: the person stops it · the window is hidden · the card goes · the phone's time is over · the key is there;
+//  · the plaintext is in ONE place: the dialog that shows it — no store · no console · no address · no request · and it is gone when the dialog closes or the card goes; what was copied is wiped after 60 s (at once on close).
+import fs from 'node:fs';
+import path from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ko from '../../messages/ko.json';
+import en from '../../messages/en.json';
+
+vi.mock('next/navigation', () => import('./shims/navigation'));
+vi.mock('next/link', () => import('./shims/link'));
+vi.mock('next/image', () => import('./shims/image'));
+
+import { PairedAgentKeys, KEY_POLL_MS, KEY_ASK_WINDOW_MS, KEY_CLIPBOARD_CLEAR_MS } from './agent-keys';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Row { method: string; path: string; query: string[]; active: boolean }
+const table = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/wp-gateway-allow-v1.json'), 'utf8')) as { allow: Row[] };
+const carried = (method: string, url: string): boolean => {
+  const u = new URL(url, 'http://x');
+  return table.allow.some((r) => r.active && r.method === method && new RegExp(`^${r.path.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(u.pathname) && [...u.searchParams.keys()].every((k) => r.query.includes(k)));
+};
+
+const AGENT = '44444444-4444-4444-8444-444444444441';
+const KEY_ID = '99999999-9999-4999-8999-999999999991';
+const HANDLE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+const SECRET = 'sk-never-seen-anywhere-else-7f3a91c2';
+const keyRow = { id: KEY_ID, team_member_id: AGENT, key_prefix: 'sk-abc123', scope: ['stories'], expires_at: '2027-03-01T00:00:00Z', revoked_at: null, last_used_at: null, created_at: '2026-12-01T00:00:00Z' };
+
+interface Asked { method: string; url: string; body: string | null; at: number }
+let asked: Asked[];
+let respond: (a: Asked) => Response | Promise<Response>;
+let container: HTMLDivElement;
+let root: Root;
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+const needs = () => json({ error: { code: 'secret_op_needs_approval', message: 'secret_op_needs_approval', request_handle: HANDLE, confirm_code: '4821' } }, 403);
+const notYet = () => json({ error: { code: 'secret_op_not_authorized', message: 'secret_op_not_authorized' } }, 403);
+const made = () => json({ data: { id: 'k2', key_prefix: 'sk-new999', api_key: SECRET, mcp_config: { servers: {} } } }, 201);
+const isKeys = (a: Asked) => a.url.startsWith(`/api/agents/${AGENT}/api-key`);
+const writes = () => asked.filter((a) => isKeys(a) && a.method !== 'GET');
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  asked = [];
+  respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : json({ error: { code: 'x' } }, 502));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const a: Asked = { method: (init?.method ?? 'GET').toUpperCase(), url: String(input), body: typeof init?.body === 'string' ? init.body : null, at: Date.now() };
+    asked.push(a);
+    return respond(a);
+  }));
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => { root.unmount(); });
+  container.remove(); document.body.innerHTML = '';
+  vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+});
+
+const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const mount = async () => {
+  await act(async () => { root.render(<NextIntlClientProvider locale="ko" messages={ko}><PairedAgentKeys agentId={AGENT} agentName="산티아고" /></NextIntlClientProvider>); });
+  await tick(50);
+};
+const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+const press = async (id: string) => { await act(async () => { q(id)!.click(); }); await tick(50); };
+const confirm = async (label: string) => { await act(async () => { ([...document.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement).click(); }); await tick(50); };
+const notCarried = () => [...new Set(asked.filter((a) => !carried(a.method, a.url.split('#')[0]!)).map((a) => `${a.method} ${a.url}`))];
+/** the phone says yes `ms` after the first asking: before that the server answers «not authorized» to every asking with the handle */
+const phoneSaysYesAfter = (ms: number, work: () => Response) => {
+  let began = 0;
+  respond = (a) => {
+    if (a.method === 'GET') return json({ data: [keyRow] });
+    if (began === 0) { began = a.at; return needs(); }
+    return a.at - began >= ms ? work() : notYet();
+  };
+};
+
+describe('make a key', () => {
+  it('⭐ two rounds: the same body again with the handle, the argument fixed once (scope · expiry), every request a row of the table, the number shown, the key shown when the phone said yes — and no asking after', async () => {
+    phoneSaysYesAfter(20_000, made);
+    await mount();
+    expect(q('paired-agent-keys-row')?.textContent).toContain('sk-abc123...');
+    await press('paired-agent-keys-make');
+    expect(q('paired-agent-keys-number')?.textContent).toBe('확인 번호 4821');
+    await tick(KEY_POLL_MS * 4);
+    const w = writes();
+    expect(w.length).toBe(5); // (the first + four askings: at 6 · 12 · 18 → no; at 24 → yes)
+    const bodies = w.map((x) => JSON.parse(x.body ?? '{}') as { scope: string[]; expires_at: string; request_handle?: string });
+    expect(bodies[0]!.request_handle).toBeUndefined();
+    for (const b of bodies.slice(1)) expect(b.request_handle).toBe(HANDLE);
+    expect(new Set(bodies.map((b) => b.expires_at)).size).toBe(1);
+    expect(new Set(bodies.map((b) => JSON.stringify(b.scope))).size).toBe(1);
+    expect(bodies[0]!.scope).toEqual([...bodies[0]!.scope].sort());
+    expect(bodies[0]!.scope).not.toContain('admin'); expect(bodies[0]!.scope).not.toContain('core');
+    expect(bodies[0]!.expires_at).toMatch(/\.000Z$/);
+    expect(Date.parse(bodies[0]!.expires_at) - Date.now()).toBeGreaterThan(89 * 86_400_000);
+    expect((document.getElementById('paired-agent-keys-value') as HTMLInputElement).value).toBe(SECRET);
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    const after = writes().length; await tick(5 * 60_000);
+    expect(writes().length).toBe(after); // (done: nothing is asked any more)
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐ asking again is slow: never more than 12 in any minute, and it ends when the phone\'s time is over («not approved or time ran out»)', async () => {
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body && a.body.includes('request_handle') ? notYet() : needs());
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(3 * 60_000);
+    const at = writes().map((x) => x.at);
+    for (const start of at) expect(at.filter((t) => t >= start && t < start + 60_000).length).toBeLessThanOrEqual(12);
+    expect(Math.max(...at) - Math.min(...at)).toBeLessThanOrEqual(KEY_ASK_WINDOW_MS + KEY_POLL_MS);
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('폰에서 승인하지 않았거나 시간이 지났어요');
+    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('발급됐을 수');
+  });
+
+  it('⭐ a «later» answer\'s own time is followed (the next asking is not before it), and a lost answer ends as «the key may have been made», never as a plain «no»', async () => {
+    let n = 0;
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      if (!a.body?.includes('request_handle')) return needs();
+      n += 1;
+      return n === 1 ? json({ error: { code: 'later', retry_after_ms: 20_000 } }, 503) : notYet();
+    };
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    expect(writes().length).toBe(2); // (the first asking got «later 20 s»)
+    await tick(15_000); expect(writes().length).toBe(2); // (6 s + 15 s < 6 s + 20 s: still waiting)
+    await tick(6_000); expect(writes().length).toBe(3);
+    await tick(3 * 60_000);
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
+  });
+
+  it('⭐ it stops asking at once: [그만두기] · the window hidden · the card gone', async () => {
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body && a.body.includes('request_handle') ? notYet() : needs());
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS * 2 + 100);
+    const n = writes().length;
+    await press('paired-agent-keys-stop');
+    await tick(60_000);
+    expect(writes().length).toBe(n);
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    // hidden
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    const m = writes().length;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await tick(60_000);
+    expect(writes().length).toBe(m);
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('창이 가려져서');
+    // gone
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    const k = writes().length;
+    await act(async () => { root.unmount(); });
+    await tick(60_000);
+    expect(writes().length).toBe(k);
+    root = createRoot(container);
+  });
+
+  it('the choices of the form: the dangerous «admin» group is not offered, «no expiry» is not offered, a key needs at least one group', async () => {
+    await mount();
+    const options = [...document.querySelectorAll('select option')].map((o) => (o as HTMLOptionElement).value);
+    expect(options).toEqual(['30d', '90d', '180d', '365d']);
+    expect(document.body.textContent).not.toContain('위험');
+    const boxes = [...document.querySelectorAll('[role="checkbox"]')] as HTMLElement[];
+    expect(boxes.length).toBeGreaterThan(5);
+    await act(async () => { for (const b of boxes) b.click(); });
+    expect((q('paired-agent-keys-make') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('the plaintext key', () => {
+  const spyOutputs = () => (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined));
+  const everywhere = (): string => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href, asked.map((a) => `${a.url} ${a.body ?? ''}`).join('\n')].join('\n');
+
+  it('⭐ it is in the dialog and nowhere else — no store, no console, no address, no request — and closing the dialog erases it from the screen', async () => {
+    const out = spyOutputs();
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    expect(document.body.textContent).toContain('API 키가 발급됐어요');
+    expect((document.getElementById('paired-agent-keys-value') as HTMLInputElement).value).toBe(SECRET);
+    // (the input's value is a property, not text: the rest of the page, the stores, the address and every request hold nothing)
+    expect(document.documentElement.outerHTML.replace(SECRET, '')).not.toContain(SECRET);
+    expect(JSON.stringify({ ...localStorage })).not.toContain(SECRET); expect(JSON.stringify({ ...sessionStorage })).not.toContain(SECRET);
+    expect(location.href).not.toContain(SECRET);
+    expect(asked.map((a) => `${a.url} ${a.body ?? ''}`).join('\n')).not.toContain(SECRET);
+    await press('paired-agent-keys-done');
+    expect(document.getElementById('paired-agent-keys-value')).toBeNull();
+    expect(everywhere()).not.toContain(SECRET);
+    expect(out.flatMap((s) => s.mock.calls).flat().join(' ')).not.toContain(SECRET);
+  });
+
+  it('⭐ the card going away (another agent · the window) erases it too, and an answer that comes after is dropped', async () => {
+    let release: (() => void) | null = null;
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      if (!a.body?.includes('request_handle')) return needs();
+      return new Promise<Response>((resolve) => { release = () => resolve(made()); });
+    };
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    await act(async () => { root.unmount(); });
+    await act(async () => { release?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(everywhere()).not.toContain(SECRET);
+    root = createRoot(container);
+  });
+
+  it('⭐ what was copied is wiped from the clipboard after 60 s — and at once when the dialog closes; a clipboard that now holds something else is left alone', async () => {
+    let clip = '';
+    const writeText = vi.fn(async (t: string) => { clip = t; });
+    const readText = vi.fn(async () => clip);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy');
+    expect(clip).toBe(SECRET);
+    await tick(KEY_CLIPBOARD_CLEAR_MS - 1_000); expect(clip).toBe(SECRET);
+    await tick(1_500); expect(clip).toBe('');
+    // closing wipes at once
+    await press('paired-agent-keys-copy'); expect(clip).toBe(SECRET);
+    await press('paired-agent-keys-done'); expect(clip).toBe('');
+    // something else was copied meanwhile: not touched
+    phoneSaysYesAfter(0, made);
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy');
+    clip = 'the person\'s own text';
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 100); expect(clip).toBe('the person\'s own text');
+  });
+});
+
+describe('end a key · refusals', () => {
+  it('⭐ ending a key is two rounds too: the key id in the path, the handle in the query, only after the person said «무효화 요청» — and the list is read again', async () => {
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      return a.url.includes('request_handle=') ? json({ data: { ok: true } }) : needs();
+    };
+    await mount();
+    await press('paired-agent-keys-end');
+    expect(writes().length).toBe(0); // (a question first)
+    await confirm('무효화 요청');
+    expect(q('paired-agent-keys-number')?.textContent).toBe('확인 번호 4821');
+    await tick(KEY_POLL_MS + 100);
+    expect(writes().map((w) => `${w.method} ${w.url}`)).toEqual([`DELETE /api/agents/${AGENT}/api-key/${KEY_ID}`, `DELETE /api/agents/${AGENT}/api-key/${KEY_ID}?request_handle=${HANDLE}`]);
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키를 무효화했어요');
+    expect(asked.filter((a) => a.method === 'GET').length).toBeGreaterThanOrEqual(2);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a connection that may not (the server\'s word) is told in plain words and gets no form; too many requests and an unknown failure have their own words', async () => {
+    respond = () => json({ error: { code: 'secret_op_forbidden' } }, 403);
+    await mount();
+    expect(document.body.textContent).toContain('이 컴퓨터로는 키를 발급하거나 무효화할 수 없어요');
+    expect(q('paired-agent-keys-form')).toBeNull();
+    respond = (a) => (a.method === 'GET' ? json({ data: [] }) : json({ error: { code: 'secret_op_rate_limited' } }, 429));
+    await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
+    await press('paired-agent-keys-make');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('요청이 너무 잦아요');
+    respond = (a) => (a.method === 'GET' ? json({ data: [] }) : json({ error: { code: 'weird' } }, 500));
+    await press('paired-agent-keys-make');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('요청을 보내지 못했어요');
+    expect(document.body.textContent).not.toContain('secret_op_');
+  });
+});
+
+describe('codex round 1 · the edges of the plaintext and of the list', () => {
+  const clipboardOf = () => { let clip = ''; const writeText = vi.fn(async (x: string) => { clip = x; }); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText: async () => clip } }); return () => clip; };
+
+  it('⭐ the card stays busy until the key\'s body is read: no second make under it, and a body that comes after [그만두기] shows nothing', async () => {
+    let finish: (() => void) | null = null;
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      if (!a.body?.includes('request_handle')) return needs();
+      const body = new ReadableStream({ start(c) { finish = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ data: { api_key: SECRET } }))); c.close(); }; } });
+      return new Response(body, { status: 201, headers: { 'content-type': 'application/json' } });
+    };
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100); // (the 201 headers are in, the body is not)
+    expect((q('paired-agent-keys-make') as HTMLButtonElement).disabled).toBe(true);
+    expect(q('paired-agent-keys-waiting')).not.toBeNull();
+    await press('paired-agent-keys-stop');
+    await act(async () => { finish?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(document.getElementById('paired-agent-keys-value')).toBeNull();
+    expect(document.documentElement.outerHTML).not.toContain(SECRET);
+    expect(q('paired-agent-keys-waiting')).toBeNull(); // (stopping while the body is read ends the job at once, and says the key may have been made — it does not stay «waiting» and does not show a key)
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
+  });
+
+  it('⭐ the window hidden while the key\'s body is being read drops the key too (it is not shown while hidden)', async () => {
+    let finish: (() => void) | null = null;
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      if (!a.body?.includes('request_handle')) return needs();
+      const body = new ReadableStream({ start(c) { finish = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ data: { api_key: SECRET } }))); c.close(); }; } });
+      return new Response(body, { status: 201, headers: { 'content-type': 'application/json' } });
+    };
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { finish?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(document.getElementById('paired-agent-keys-value')).toBeNull();
+    expect(document.documentElement.outerHTML).not.toContain(SECRET);
+  });
+
+  it('a key that runs out while the card is open leaves the list at its time', async () => {
+    const soon = { ...keyRow, expires_at: new Date(Date.now() + 30_000).toISOString() };
+    respond = () => json({ data: [soon] });
+    await mount();
+    expect(document.querySelectorAll('[data-testid="paired-agent-keys-row"]').length).toBe(1);
+    await tick(29_000); expect(document.querySelectorAll('[data-testid="paired-agent-keys-row"]').length).toBe(1);
+    await tick(3_000); expect(document.querySelectorAll('[data-testid="paired-agent-keys-row"]').length).toBe(0);
+    expect(q('paired-agent-keys-empty')).not.toBeNull();
+  });
+
+  it('⭐ a copy still being made when the dialog closes is wiped as soon as it is done; and a window with no clipboard API (the old-style copy) is wiped the same way', async () => {
+    // pending write
+    let clip = ''; let done: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => (x === '' ? Promise.resolve().then(() => { clip = ''; }) : new Promise<void>((r) => { done = () => { clip = x; r(); }; })), readText: async () => clip } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await act(async () => { done?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(clip).toBe('');
+    // no clipboard API: the old-style copy (a selected textarea + execCommand)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    const copies: string[] = [];
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => { copies.push((document.activeElement as HTMLTextAreaElement).value); return true; }) });
+    phoneSaysYesAfter(0, made);
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy');
+    expect(copies).toEqual([SECRET]);
+    await press('paired-agent-keys-done');
+    expect(copies).toEqual([SECRET, '']);
+  });
+
+  it('the onboarding message (it holds the key and the MCP setup) is copied once and wiped like the key', async () => {
+    const clip = clipboardOf();
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy-onboarding');
+    expect(clip()).toContain(SECRET); expect(clip()).toContain('servers');
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 100);
+    expect(clip()).toBe('');
+  });
+
+  it('a key that has run out is not shown as usable, several live keys are all listed, and the words say that a new key ends EVERY key in use', async () => {
+    const dead = { ...keyRow, id: '99999999-9999-4999-8999-999999999992', key_prefix: 'sk-old', expires_at: '2020-01-01T00:00:00Z' };
+    const second = { ...keyRow, id: '99999999-9999-4999-8999-999999999993', key_prefix: 'sk-two222' };
+    respond = () => json({ data: [dead, keyRow, second] });
+    await mount();
+    const rows = [...document.querySelectorAll('[data-testid="paired-agent-keys-row"]')].map((r) => r.textContent);
+    expect(rows.length).toBe(2); expect(rows.join(' ')).not.toContain('sk-old');
+    expect(document.body.textContent).toContain('새 키를 발급하면 지금 쓰는 키는 모두 무효화돼요');
+    expect([...document.querySelectorAll('[data-testid="paired-agent-keys-end"]')].map((b) => b.getAttribute('aria-label'))).toEqual(['키 1번(sk-abc123...) 무효화', '키 2번(sk-two222...) 무효화']);
+    respond = () => json({ data: [dead] });
+    await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
+    expect(q('paired-agent-keys-empty')).not.toBeNull();
+  });
+
+  it('⭐ a stalled ANSWER BODY of an asking (the refusal of round 1 · of a poll) does not hold the job: [그만두기] and a hidden window end it at once, and a number that comes late is not shown', async () => {
+    const stalled = (): { res: Response; release: () => void } => {
+      let release = (): void => undefined;
+      const body = new ReadableStream({ start(c) { release = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ error: { code: 'secret_op_needs_approval', request_handle: HANDLE, confirm_code: '4821' } }))); c.close(); }; } });
+      return { res: new Response(body, { status: 403, headers: { 'content-type': 'application/json' } }), release };
+    };
+    // round 1's body stalls
+    let s1 = stalled();
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : s1.res);
+    await mount();
+    await press('paired-agent-keys-make');
+    expect(q('paired-agent-keys-waiting')).not.toBeNull();
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    await act(async () => { s1.release(); await vi.advanceTimersByTimeAsync(100); });
+    expect(q('paired-agent-keys-waiting')).toBeNull(); expect(q('paired-agent-keys-number')).toBeNull();
+    // a poll's body stalls, the window is hidden
+    s1 = stalled();
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? s1.res : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    expect(q('paired-agent-keys-waiting')).not.toBeNull();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요'); // (a try was out: the stronger word wins over «the window was hidden»)
+  });
+
+  it('⭐ the first request and a try that is still out when [그만두기] is pressed do not hold the job; a try that was out is told as «may have been done», a stop between two tries is silent', async () => {
+    // round 1 never answers
+    let never = true;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : never ? new Promise<Response>(() => undefined) : needs());
+    await mount();
+    await press('paired-agent-keys-make');
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('그만뒀어요');
+    // a try with the handle is out
+    never = false;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? new Promise<Response>(() => undefined) : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-waiting')).toBeNull();
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
+    // between two tries: silent
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? notYet() : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('그만뒀어요'); // (the request of round 1 may be on the phone: told it needs no answer — and NOT «may have been made»)
+    expect(q('paired-agent-keys-notice')?.textContent).not.toContain('발급됐을 수');
+    // a lost answer earlier, then stopped between two tries: still «may have been made»
+    let n = 0;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body?.includes('request_handle') ? (n += 1) === 1 ? json({ error: { code: 'later' } }, 503) : notYet() : needs());
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100); // (the first try got «later»: its answer says nothing about what the server did)
+    await press('paired-agent-keys-stop');
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 발급됐을 수 있어요');
+  });
+
+  it('a list whose body never ends is a failed read with a retry (not a card that loads for ever)', async () => {
+    respond = () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    await mount();
+    expect(document.body.textContent).not.toContain('키 목록을 불러오지 못했어요');
+    await tick(21_000);
+    expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
+  });
+
+  it('a copy that fails late tells nothing when its dialog is gone or a newer copy came after it', async () => {
+    const calls: { text: string; fail: () => void; ok: () => void }[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => (x === '' ? Promise.resolve() : new Promise<void>((res, rej) => { calls.push({ text: x, ok: () => res(), fail: () => rej(new Error('no')) }); })), readText: async () => '' } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) }); // (the old-style copy fails too: the copy as a whole fails)
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    // an older copy fails after a newer one was pressed
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    await act(async () => { calls[0]!.fail(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-notice')).toBeNull();
+    // the last copy fails with its dialog still open: told
+    await act(async () => { calls[1]!.fail(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-notice')).not.toBeNull();
+    // a copy that fails after the dialog was closed: not told
+    await act(async () => { q('paired-agent-keys-notice')!.querySelector('button')?.click(); });
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await act(async () => { calls[2]!.fail(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-notice')).toBeNull();
+  });
+
+  it('a refused list whose body never ends is a failed read with a retry too', async () => {
+    respond = () => new Response(new ReadableStream({ start() { /* never ends */ } }), { status: 500, headers: { 'content-type': 'application/json' } });
+    await mount();
+    await tick(21_000);
+    expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
+  });
+
+  it('a list request that never settles (e.g. a stuck refresh) is a failed read with a retry', async () => {
+    respond = () => new Promise<Response>(() => undefined);
+    await mount();
+    await tick(21_000);
+    expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
+  });
+
+  it('⭐ a clipboard that never answers does not keep the key: the wipe is written after 2 s without the answer', async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { written.push(x); }, readText: () => new Promise<string>(() => undefined) } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(2_500);
+    expect(written).toEqual([SECRET, '']);
+  });
+
+  it('⭐ a copy write that never answers does not hold the key: the dialog closes, and the key that lands late is wiped', async () => {
+    const written: string[] = []; let land: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? Promise.resolve() : new Promise<void>((res) => { land = () => res(); }); }, readText: async () => (written.filter((x) => x !== '').length ? SECRET : '') } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(1_000);
+    expect(written).toEqual([SECRET, '']); // (the close wipes what may land; the page does not keep waiting)
+    await act(async () => { land?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(written.filter((x) => x === '').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a clearing write that gives no answer is tried once more a little later', async () => {
+    const written: string[] = []; let stuck = true;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' && stuck ? new Promise<void>(() => undefined) : Promise.resolve(); }, readText: async () => SECRET } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(2_500); stuck = false;
+    await tick(6_000);
+    expect(written).toEqual([SECRET, '', '']);
+  });
+
+  it('a copy write that never answers, with the dialog still open, ends as «copy failed — select by hand» after a few seconds', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise<void>(() => undefined), readText: async () => '' } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    expect(q('paired-agent-keys-notice')).toBeNull();
+    await tick(4_500);
+    expect(q('paired-agent-keys-notice')).not.toBeNull();
+  });
+
+  it('⭐ a copy write that lands AFTER the 4 s bound (and after the dialog closed) is wiped when it lands', async () => {
+    const written: string[] = []; let land: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? Promise.resolve() : new Promise<void>((res) => { land = () => res(); }); }, readText: async () => (written.includes(SECRET) ? SECRET : '') } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await press('paired-agent-keys-done');
+    await tick(6_000);
+    const before = written.filter((x) => x === '').length;
+    await act(async () => { land?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(written.filter((x) => x === '').length).toBeGreaterThan(before);
+  });
+
+  it('⭐ an OLD copy that lands late does not take the place of a newer copy: the newer one is still wiped', async () => {
+    const written: string[] = []; const lands: (() => void)[] = []; let holds = '';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) holds = x; res(); }); }); }, readText: async () => holds } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await tick(5_000); // (copy A is past its bound: told «failed»)
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    await act(async () => { lands[1]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy B lands)
+    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy A answers late; the clipboard still holds B)
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
+    expect(holds).toBe(''); // (nothing of this card is left on the clipboard)
+  });
+
+  it('⭐ an older copy that answers OK after a newer copy (inside the bound) does not take the newer copy\'s place: the newer one is wiped at its own time', async () => {
+    const lands: (() => void)[] = []; let holds = '';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) holds = x; res(); }); }); }, readText: async () => holds } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    await act(async () => { lands[1]?.(); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (A answers OK, after B, inside its 4 s)
+    expect(holds).not.toBe('');
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
+    expect(holds).toBe('');
+  });
+
+  it('a clearing write that never answers gets ONE retry per copy, not more — and a retry after the card is gone clears nothing it cannot read as the key', async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? new Promise<void>(() => undefined) : Promise.resolve(); }, readText: async () => { throw new Error('denied'); } } });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    await act(async () => { root.unmount(); });
+    await tick(200_000);
+    expect(written).toEqual([SECRET, '']); // (first wipe blind and stuck; the retry cannot read the clipboard, so it writes nothing)
+  });
+
+  it('⭐ copy A worked, copy B was refused: closing still wipes A (every copy has its own entry)', async () => {
+    let holds = '';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { if (x.includes('Onboard') || x.includes('llms.txt')) throw new Error('refused'); holds = x; }, readText: async () => holds } });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) });
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await act(async () => { q('paired-agent-keys-copy')!.click(); });
+    expect(holds).toBe(SECRET);
+    await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
+    expect(holds).toBe(SECRET); // (B was refused: the clipboard still holds A)
+    await press('paired-agent-keys-done');
+    await tick(100);
+    expect(holds).toBe('');
+  });
+
+  it('⭐ one word for one thing: the keys screen says 발급 / 무효화 (as the settings screen does) — never 만들 / 끄기 / 꺼 — and the same in English (generate / revoke)', () => {
+    const own = (m: object): string[] => Object.entries(m).filter(([k, v]) => k.startsWith('chatOnlyAgentKeys') && typeof v === 'string').map(([, v]) => v as string);
+    const koWords = own(ko.chats);
+    const enWords = own(en.chats);
+    expect(koWords.length).toBeGreaterThan(20);
+    expect(koWords.filter((w) => /끄기|끌 |꺼|껐|끈|만들/.test(w))).toEqual([]);
+    expect(enWords.filter((w) => /\b(mak(e|es|ing)|made|end(s|ed)?)\b/i.test(w))).toEqual([]);
+  });
+
+  it('with no permission picked the make button is locked AND a line says why', async () => {
+    respond = () => json({ data: [] });
+    await mount();
+    expect(q('paired-agent-keys-scope-needed')).toBeNull();
+    for (const box of [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[]) { if (box.checked) await act(async () => { box.click(); }); }
+    expect(q('paired-agent-keys-scope-needed')?.textContent).toBe('권한을 하나 이상 골라 주세요.');
+    expect((q('paired-agent-keys-make') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('the onboarding message names the llms.txt address from the ONE constant the settings screen also uses (no hand-copied address)', () => {
+    const here = fs.readFileSync(path.join(__dirname, 'agent-keys.tsx'), 'utf8');
+    const settings = fs.readFileSync(path.join(__dirname, '../components/agents/agent-api-key-manager.tsx'), 'utf8');
+    expect(here).toContain("import { LLMS_URL } from '@/lib/llms-url'");
+    expect(settings).toContain("import { LLMS_URL } from '@/lib/llms-url'");
+    expect(here).not.toContain('sprintable.ai/llms.txt');
+    expect(settings).not.toContain('sprintable.ai/llms.txt');
+  });
+});

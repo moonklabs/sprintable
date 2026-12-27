@@ -51,6 +51,7 @@ beforeEach(() => {
     asked.push({ method, url });
     const p = url.split('?')[0]!;
     if (method === 'GET' && p === '/api/team-members') return list();
+    if (method === 'GET' && /^\/api\/agents\/[^/]+\/api-key$/.test(p)) return json({ data: [] }); // (the keys card of one agent: story 5236 — its own test holds what it does)
     const m = /^\/api\/team-members\/([^/]+)$/.exec(p);
     if (method === 'GET' && m) return one(m[1]!);
     return json({ error: { code: 'refused' } }, 502);
@@ -78,15 +79,15 @@ describe('the agents screen', () => {
     expect(notCarried()).toEqual([]);
   });
 
-  it('⭐ says in one line that the settings and the API keys are the main computer\'s, and draws no button to change, recruit, retire or give a key', async () => {
+  it('⭐ says in one line that the settings are the main computer\'s, and draws no button to change, recruit or retire an agent (the keys of one agent have their own card)', async () => {
     await show();
-    expect(q('paired-agents-note')?.textContent).toBe('에이전트 설정과 API 키는 본체 컴퓨터에서 바꿀 수 있어요.');
+    expect(q('paired-agents-note')?.textContent).toBe('에이전트 설정은 본체 컴퓨터에서 바꿀 수 있어요.');
     const buttons = [...document.querySelectorAll('button')];
     expect(buttons.every((b) => b.getAttribute('data-testid') === 'paired-agents-row')).toBe(true); // (only the rows are pressable: nothing that writes)
     await act(async () => { rows()[0]!.click(); }); await settle();
-    expect([...document.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual(['paired-agents-back']);
-    expect(q('paired-agents-note')?.textContent).toBe('에이전트 설정과 API 키는 본체 컴퓨터에서 바꿀 수 있어요.');
-    expect(asked.every((a) => a.method === 'GET')).toBe(true);
+    expect([...document.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual(['paired-agents-back', 'paired-agent-keys-make']); // (nothing that changes the agent: the back button and the keys card's one «make»)
+    expect(q('paired-agents-note')?.textContent).toBe('에이전트 설정은 본체 컴퓨터에서 바꿀 수 있어요.');
+    expect(asked.every((a) => a.method === 'GET')).toBe(true); // (opening an agent writes nothing: a key is made only by a press, in two rounds)
   });
 
   it('⭐ a press opens that agent (its name, what it is, whether it is online and whether it is connected) from one read of the agent, and «목록으로» comes back', async () => {
@@ -98,7 +99,7 @@ describe('the agents screen', () => {
     expect(q('paired-agents-kind')?.textContent).toBe('developer · Claude Code');
     expect(q('paired-agents-presence')?.textContent).toBe('온라인');
     expect(q('paired-agents-not-connected')).not.toBeNull(); expect(q('paired-agents-connected')).toBeNull();
-    expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/team-members?type=agent', `GET /api/team-members/${A1}`]);
+    expect(asked.map((a) => `${a.method} ${a.url}`).sort()).toEqual([`GET /api/agents/${A1}/api-key`, 'GET /api/team-members?type=agent', `GET /api/team-members/${A1}`].sort());
     await act(async () => { q('paired-agents-back')!.click(); }); await settle();
     expect(q('paired-agents')).not.toBeNull();
     expect(notCarried()).toEqual([]);
@@ -157,7 +158,7 @@ describe('the agents screen', () => {
   it('the words follow the language of the window', async () => {
     await show('en');
     expect(q('paired-agents-connected')?.textContent).toBe('Connected');
-    expect(q('paired-agents-note')?.textContent).toBe("You can change an agent's settings and API keys on your main computer.");
+    expect(q('paired-agents-note')?.textContent).toBe("You can change an agent's settings on your main computer.");
   });
 });
 
