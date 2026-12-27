@@ -57,15 +57,18 @@ export function withPairedProject(url: string, method: string, projectId: string
   return `${path}?${q.toString()}`;
 }
 
-/** waits for `p`, or `ms` at most (then goes on, `p` not done), or rejects when the page gives the request up */
-function until(p: Promise<unknown>, ms: number, signal: AbortSignal | null | undefined): Promise<void> {
+/** a probe place: when it was taken, and the waiters that want to know when it is let go (a Set, so a waiter that gave up leaves nothing behind) */
+type Probe = { at: number; waiters: Set<() => void> };
+/** waits until `probe` is let go, or `ms` at most (then goes on, the probe not done), or rejects when the page gives the request up */
+function untilLetGo(probe: Probe, ms: number, signal: AbortSignal | null | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason); return; }
-    const end = (): void => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+    const end = (): void => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); probe.waiters.delete(wake); };
     const onAbort = () => { end(); reject(signal!.reason); };
-    const timer = setTimeout(() => { end(); resolve(); }, ms);
+    const wake = (): void => { end(); resolve(); };
+    const timer = setTimeout(wake, ms);
+    probe.waiters.add(wake);
     signal?.addEventListener('abort', onAbort, { once: true });
-    void p.then(() => { end(); resolve(); });
   });
 }
 /** the one request that asks after the time is given this long to answer; a probe that has not answered by then is taken over by the next request (a page request that never settles must not hold every other request for ever) */
@@ -76,7 +79,7 @@ const laterUnsent = (): Response => new Response('{"error":{"code":"later"}}', {
 export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): Fetch {
   /** [SID:5268] what the whole road knows about «later»: `limited` from the first «later» until a request is carried again · `notBefore` (ms, `Date.now()`) the time before which nothing is asked · `streak` how many «later» without a time came in a row ·
    *  `probe` the ONE request that is asked after the time to see whether the road carries again — the others wait for its answer (a screen with twenty requests waiting asks once, not twenty times, every round) */
-  let limited = false; let notBefore = 0; let streak = 0; let probe: { done: Promise<void>; at: number } | null = null;
+  let limited = false; let notBefore = 0; let streak = 0; let probe: Probe | null = null;
   const hold = (named: number | null): void => {
     const t = Date.now(); limited = true;
     if (named !== null) { notBefore = Math.max(notBefore, t + named + LATER_MARGIN_MS); streak = 0; return; }
@@ -89,10 +92,9 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
       if (Date.now() - began > LATER_PATIENCE_MS) return { turn: 'give_up' };
       const pause = notBefore - Date.now();
       if (pause > 0) { await wait(pause, signal); continue; }
-      if (probe !== null) { const left = probe.at + PROBE_MAX_MS - Date.now(); if (left > 0) { await until(probe.done, left, signal); continue; } } // (a probe that did not answer in time is let go: the place is taken below)
-      let release = (): void => undefined;
-      const mine: { done: Promise<void>; at: number } = { done: undefined as never, at: Date.now() };
-      mine.done = new Promise<void>((resolve) => { release = () => { if (probe === mine) probe = null; resolve(); }; });
+      if (probe !== null) { const left = probe.at + PROBE_MAX_MS - Date.now(); if (left > 0) { await untilLetGo(probe, left, signal); continue; } } // (a probe that did not answer in time is let go: the place is taken below)
+      const mine: Probe = { at: Date.now(), waiters: new Set() };
+      const release = (): void => { if (probe === mine) probe = null; for (const wake of [...mine.waiters]) wake(); };
       probe = mine;
       return { turn: 'probe', release };
     }
@@ -115,7 +117,7 @@ export function carriedFetch(plain: Fetch, projectIdNow: () => string | null): F
       const got = await gate(began, init?.signal);
       if (got.turn === 'give_up') return laterUnsent();
       const release = got.release ?? ((): void => undefined);
-      try {
+      try { // (every answer says something true about the road, so an answer that comes late from a probe that was let go is still learned from; only the PLACE belongs to the current probe)
         const res = await plain(url, init);
         if (res.status !== 503) { limited = false; streak = 0; return res; }
         const said = await readLater(res);
