@@ -299,6 +299,36 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await act(async () => { finish?.(); await vi.advanceTimersByTimeAsync(100); });
     expect(document.getElementById('paired-agent-keys-value')).toBeNull();
     expect(document.documentElement.outerHTML).not.toContain(SECRET);
+    expect(q('paired-agent-keys-waiting')).toBeNull(); // (stopping while the body is read ends the job at once, and says the key may have been made — it does not stay «waiting» and does not show a key)
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('키가 만들어졌을 수 있어요');
+  });
+
+  it('⭐ the window hidden while the key\'s body is being read drops the key too (it is not shown while hidden)', async () => {
+    let finish: (() => void) | null = null;
+    respond = (a) => {
+      if (a.method === 'GET') return json({ data: [keyRow] });
+      if (!a.body?.includes('request_handle')) return needs();
+      const body = new ReadableStream({ start(c) { finish = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ data: { api_key: SECRET } }))); c.close(); }; } });
+      return new Response(body, { status: 201, headers: { 'content-type': 'application/json' } });
+    };
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(KEY_POLL_MS + 100);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { finish?.(); await vi.advanceTimersByTimeAsync(100); });
+    expect(document.getElementById('paired-agent-keys-value')).toBeNull();
+    expect(document.documentElement.outerHTML).not.toContain(SECRET);
+  });
+
+  it('a key that runs out while the card is open leaves the list at its time', async () => {
+    const soon = { ...keyRow, expires_at: new Date(Date.now() + 30_000).toISOString() };
+    respond = () => json({ data: [soon] });
+    await mount();
+    expect(document.querySelectorAll('[data-testid="paired-agent-keys-row"]').length).toBe(1);
+    await tick(29_000); expect(document.querySelectorAll('[data-testid="paired-agent-keys-row"]').length).toBe(1);
+    await tick(3_000); expect(document.querySelectorAll('[data-testid="paired-agent-keys-row"]').length).toBe(0);
+    expect(q('paired-agent-keys-empty')).not.toBeNull();
   });
 
   it('⭐ a copy still being made when the dialog closes is wiped as soon as it is done; and a window with no clipboard API (the old-style copy) is wiped the same way', async () => {

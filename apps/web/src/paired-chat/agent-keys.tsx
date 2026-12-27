@@ -148,6 +148,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const [endTarget, setEndTarget] = useState<KeyRow | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [copied, setCopied] = useState(false);
+  const [now, setNow] = useState(() => Date.now()); // «now» for the one question «has this key run out?» — moved by a timer to the next expiry, so a key that runs out while the card is open leaves the list
   const alive = useRef(true);
   const op = useRef<AbortController | null>(null);
   const readSeq = useRef(0);
@@ -180,10 +181,19 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
       const list = ((await res.json()) as { data?: unknown }).data;
       if (!Array.isArray(list)) throw new Error('shape');
       if (seq !== readSeq.current || !alive.current) return;
-      setKeys({ state: 'ready', value: list.map(asKey).filter((k): k is KeyRow => k !== null && k.revoked_at === null && !(k.expires_at !== null && Date.parse(k.expires_at) <= Date.now())) });
+      setNow(Date.now());
+      setKeys({ state: 'ready', value: list.map(asKey).filter((k): k is KeyRow => k !== null && k.revoked_at === null) });
     } catch { if (seq === readSeq.current && alive.current) setKeys({ state: 'failed' }); }
   }, [agentId]);
   useEffect(() => { void read(); }, [read]);
+
+  useEffect(() => {
+    if (keys.state !== 'ready') return undefined;
+    const next = Math.min(...keys.value.map((k) => (k.expires_at === null ? Infinity : Date.parse(k.expires_at))).filter((x) => Number.isFinite(x) && x > now));
+    if (!Number.isFinite(next)) return undefined;
+    const id = setTimeout(() => setNow(Date.now()), Math.min(next - now + 1_000, 2_000_000_000));
+    return () => clearTimeout(id);
+  }, [keys, now]);
 
   // leaving (another agent · the window going away): nothing in flight is kept, the plaintext and what was copied go
   useEffect(() => {
@@ -211,14 +221,15 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
       let got: { apiKey: string; mcp: string | null } | null = null;
       try {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const body = await Promise.race([out.res.json(), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
+        const gone = new Promise<never>((_, no) => { if (ctl.signal.aborted) no(new Error('aborted')); else ctl.signal.addEventListener('abort', () => no(new Error('aborted')), { once: true }); });
+        const body = await Promise.race([out.res.json(), gone, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('body')), BODY_WITHIN_MS); })]).finally(() => clearTimeout(timer)) as { data?: { api_key?: unknown; mcp_config?: unknown } };
         const mcp = body.data?.mcp_config;
         if (typeof body.data?.api_key === 'string' && body.data.api_key) got = { apiKey: body.data.api_key, mcp: mcp == null ? null : typeof mcp === 'string' ? mcp : JSON.stringify(mcp, null, 2) };
       } catch { got = null; }
       if (!alive.current || op.current !== ctl) return;
       op.current = null; setWaiting(null);
       void read();
-      if (got === null) { setNotice({ tone: 'failed', text: t('chatOnlyAgentKeysMaybeMade') }); return; }
+      if (got === null || ctl.signal.aborted) { setNotice({ tone: 'failed', text: t('chatOnlyAgentKeysMaybeMade') }); return; }
       shownGen.current += 1;
       setCopied(false);
       setShown(got);
@@ -245,7 +256,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const end = (key: KeyRow): void => {
     void run('end', { method: 'DELETE', url: (h) => `/api/agents/${agentId}/api-key/${key.id}${h === null ? '' : `?request_handle=${encodeURIComponent(h)}`}` });
   };
-  const stop = (): void => { op.current?.abort(); op.current = null; setWaiting(null); };
+  const stop = (): void => { op.current?.abort(); }; // (the running job ends itself: while it asks it just stops; while it reads a made key's body it says «the key may have been made»)
 
   const closeShown = (): void => { shownGen.current += 1; setShown(null); setCopied(false); void wipeNow(); };
   const copy = async (text: string): Promise<void> => {
@@ -260,7 +271,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const onboarding = shown ? ts('agentApiKeyOnboardingMessageBase', { agentName, apiKey: shown.apiKey, llmsUrl: 'https://app.sprintable.ai/llms.txt' }) + (shown.mcp ? ts('agentApiKeyOnboardingMessageMcpSuffix', { mcpConfig: shown.mcp }) : '') : '';
 
   const busy = waiting !== null;
-  const active = keys.state === 'ready' ? keys.value : [];
+  const active = keys.state === 'ready' ? keys.value.filter((k) => !(k.expires_at !== null && Date.parse(k.expires_at) <= now)) : [];
   const toggle = (g: string, on: boolean): void => setScope((cur) => (on ? [...cur, g] : cur.filter((x) => x !== g)));
 
   return (
