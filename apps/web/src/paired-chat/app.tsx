@@ -6,6 +6,7 @@ import { NextIntlClientProvider, useTranslations } from 'next-intl';
 import { ThemeProvider } from 'next-themes';
 import { usePathname } from 'next/navigation';
 import { DashboardCtx } from '@/app/dashboard/dashboard-shell';
+import { MovedOrgBanner } from '@/components/dashboard/moved-org-banner';
 import { ErrorState } from '@/components/ds/error-state';
 import { Tabs, TabsContent } from '@/components/ds/tabs';
 import { BottomDock } from '@/components/nav/bottom-dock';
@@ -31,7 +32,7 @@ import { linkClaimed } from './link-claims';
 import { isChatPath } from './shims/navigation';
 
 /** who the paired person is — the main computer's `GET /api/me` for a paired session (`project_id` null = paired with the whole organization) */
-export interface PairedMe { id: string; org_id: string; project_id: string | null; project_name: string | null; name: string | null; role: string; type?: 'human' | 'agent' }
+export interface PairedMe { id: string; org_id: string; project_id: string | null; project_name: string | null; name: string | null; role: string; type?: 'human' | 'agent'; /** story 5225: this organization lives on another server now and is read-only here (its address; '' = not known) — absent/null = not moved */ moved_to?: string | null }
 
 // the shell the web draws round these pages has a tab bar on a phone and a gap round the page on a desktop; here there is neither, so the page's height counts only the top bar (and a phone's own bottom edge).
 // The dock's lines stand above the message box, so a line never covers it
@@ -100,7 +101,7 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
       value={{
         currentTeamMemberId: me.id, orgId: me.org_id, projectId: me.project_id ?? undefined, projectName: me.project_name ?? undefined, userName: me.name ?? undefined, role: me.role, currentMemberType: me.type ?? 'human',
         projectMemberships: me.project_id ? [{ projectId: me.project_id, projectName: me.project_name ?? '', orgId: me.org_id }] : [],
-        orgMemberships: [], orgSyncPending: false, bottomDockBannerSlot: slot, setBottomDockBannerSlot: setSlot, inShell: true,
+        orgMemberships: me.moved_to == null ? [] : [{ orgId: me.org_id, orgName: '', orgSlug: '', movedTo: me.moved_to }], orgSyncPending: false, bottomDockBannerSlot: slot, setBottomDockBannerSlot: setSlot, inShell: true,
       }}
     >
       <RefreshProvider>
@@ -113,7 +114,11 @@ export function Screens({ me, screens = PAIRED_SCREENS }: { me: PairedMe; /** th
                 {/* story 5228: a wide window has the web shell's own icon bar and list column (the screens it can open, by the place the shell's table gives them) */}
                 {!phone ? <PairedWideMenu screens={screens} active={screen} onPick={setScreen} labelOf={labelOf} onSearch={searchable ? openSearch : undefined} meId={me.id} /> : null}
                 {/* the SAME element in both widths: a window that crosses the 1024 line keeps its panels mounted (an open room, its scroll, its draft) */}
-                <SidebarInset className={phone ? 'min-h-0 min-w-0' : 'relative min-w-0 overflow-hidden'}>{panels}</SidebarInset>
+                <SidebarInset className={phone ? 'min-h-0 min-w-0' : 'relative min-w-0 overflow-hidden'}>
+                  {/* story 5225: a moved organization is read-only here — said on every screen of this window, as on the web (the state is the one that refuses the writes) */}
+                  <div className="px-3 pt-3 empty:hidden"><MovedOrgBanner /></div>
+                  {panels}
+                </SidebarInset>
                 {/* story 5229: the menu stays under an open room too (before, the tab row went away inside a room on a phone, and the person had no way to the other screens) */}
                 {phone ? <PairedScreenBar screens={screens} active={screen} label={t('chatOnlyTabsLabel')} labelOf={labelOf} meId={me.id} /> : null}
               </Tabs>

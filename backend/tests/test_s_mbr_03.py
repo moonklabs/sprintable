@@ -109,6 +109,12 @@ def test_unknown_org_preserves_project_role():
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _organization_not_moved(monkeypatch):
+    """story 5225: `GET/PATCH /me` asks the database «was this organization moved» (`moved_org`) — a mock database has no answer to that question: it is «no», and asks nothing else of the mocked answers."""
+    monkeypatch.setattr("app.routers.me.moved_org", AsyncMock(return_value=None))
+
+
 # ─── AC1/AC2: /me 엔드포인트 role 상속 ─────────────────────────────────────────
 
 def test_me_router_has_org_role_override():
@@ -143,6 +149,7 @@ async def test_get_me_org_admin_role_override():
     mock_member.is_active = True
     mock_member.project_name = None  # MeResponse 직렬화 필수
     mock_member.has_password = None
+    mock_member.moved_to = None  # story 5225 (a MagicMock answers any attribute)
     mock_member.project = MagicMock()
     mock_member.project.name = "Test Project"
 
@@ -194,6 +201,7 @@ async def test_get_me_project_role_higher_preserved():
     mock_member.is_active = True
     mock_member.project_name = None
     mock_member.has_password = None
+    mock_member.moved_to = None  # story 5225 (a MagicMock answers any attribute)
     mock_member.project = MagicMock()
     mock_member.project.name = "Test Project"
 

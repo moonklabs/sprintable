@@ -6,6 +6,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _organization_not_moved(monkeypatch):
+    """story 5225: `GET/PATCH /me` asks the database «was this organization moved» (`moved_org`) — a mock database has no answer to that question: it is «no», and asks nothing else of the mocked answers."""
+    monkeypatch.setattr("app.routers.me.moved_org", AsyncMock(return_value=None))
+
+
 class _NoSavepoint:
     """story 4427 (나): create_org_with_owner inserts inside `session.begin_nested()` (a SAVEPOINT, for the slug race).
     A mocked session gets a no-op async context manager there."""
@@ -61,6 +67,7 @@ def _mock_member() -> MagicMock:
     m.role = "admin"
     m.is_active = True
     m.user_id = uuid.uuid4()
+    m.moved_to = None  # story 5225 (a MagicMock answers any attribute)
     return m
 
 
