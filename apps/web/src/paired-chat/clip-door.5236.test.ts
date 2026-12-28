@@ -31,4 +31,11 @@ describe('the clipboard door (page side)', () => {
     for (const status of [403, 404, 200, 500]) expect(await probeClipDoor(room(() => new Response(null, { status })).ask), String(status)).toBeNull();
     expect(await probeClipDoor(async () => { throw new Error('offline'); })).toBeNull();
   });
+  it('⭐ the probe is bounded: an app that never answers the ping is «no door» after the limit (it does not hang), and an answer that comes after the limit does not count', async () => {
+    const t0 = Date.now();
+    expect(await probeClipDoor(() => new Promise<Response>(() => undefined), 30)).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(await probeClipDoor(() => new Promise<Response>((res) => setTimeout(() => res(new Response(null, { status: 204 })), 120)), 30)).toBeNull();
+    expect(await probeClipDoor(() => new Promise<Response>((res) => setTimeout(() => res(new Response(null, { status: 204 })), 5)), 500)).not.toBeNull();
+  });
 });

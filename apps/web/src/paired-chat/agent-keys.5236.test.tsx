@@ -19,7 +19,7 @@ vi.mock('next/image', () => import('./shims/image'));
 
 import { createHash } from 'node:crypto';
 import { PairedAgentKeys, KEY_POLL_MS, KEY_ASK_WINDOW_MS, KEY_CLIPBOARD_CLEAR_MS } from './agent-keys';
-import { CLIP_PREFIX } from './clip-door';
+import { CLIP_PREFIX, CLIP_PROBE_MS } from './clip-door';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -325,6 +325,22 @@ describe('the plaintext key', () => {
     expect(sys.text).toBe('');
   });
 
+  it('⭐ an app whose door question is never answered in time is «no door»: the copy and the close wait for the question only that long, then nothing is wiped blind — and a late «yes» does not turn the wipe on', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let answer: (() => void) | null = null;
+    doorRespond = (a) => (a.url.endsWith('/ping') ? new Promise<Response>((res) => { answer = () => res(inner(a) as Response); }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy'); await press('paired-agent-keys-done');
+    expect(sys.text).toBe(SECRET);
+    await tick(CLIP_PROBE_MS + 500); // (the limit passed: the held wipe stopped waiting)
+    await act(async () => { answer?.(); await vi.advanceTimersByTimeAsync(50); }); // (the «yes» that comes after the limit)
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 6_000);
+    expect(sys.text).toBe(SECRET);
+    expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(0);
+    expect(q('paired-agent-keys-clipboard-note')).toBeNull(); // (and no promise was made for a door that did not answer)
+  });
+
   it('an app that gives no answer to a wipe is asked once more, later (and once only)', async () => {
     const sys = systemClipboard(); const inner = doorRespond; let silent = true;
     doorRespond = (a) => (a.url.endsWith('/wipe') && silent ? new Response(null, { status: 503 }) : inner(a));
@@ -373,8 +389,6 @@ describe('end a key · refusals', () => {
 });
 
 describe('codex round 1 · the edges of the plaintext and of the list', () => {
-  const clipboardOf = () => { let clip = ''; const writeText = vi.fn(async (x: string) => { clip = x; }); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText: async () => clip } }); return () => clip; };
-
   it('⭐ the card stays busy until the key\'s body is read: no second make under it, and a body that comes after [그만두기] shows nothing', async () => {
     let finish: (() => void) | null = null;
     respond = (a) => {

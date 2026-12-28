@@ -29,7 +29,15 @@ export function createClipDoor(ask: Ask = plain): ClipDoor {
   };
 }
 
-/** the door of this window, or null when the app behind it has none (403 · nothing answered · any other word) */
-export async function probeClipDoor(ask: Ask = plain): Promise<ClipDoor | null> {
-  try { return (await ask(`${CLIP_PREFIX}ping`)).status === 204 ? createClipDoor(ask) : null; } catch { return null; }
+/** how long the question «is there a door?» may stay open — an app with the door answers at once; one that does not answer in this long is treated as having none (a wipe that waits for this answer is never held up for ever) */
+export const CLIP_PROBE_MS = 10_000;
+
+/** the door of this window, or null when the app behind it has none (403 · nothing answered in time · any other word). A late answer after the limit does not count. */
+export async function probeClipDoor(ask: Ask = plain, withinMs: number = CLIP_PROBE_MS): Promise<ClipDoor | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<null>((res) => { timer = setTimeout(() => res(null), withinMs); });
+  const asked = (async (): Promise<ClipDoor | null> => {
+    try { return (await ask(`${CLIP_PREFIX}ping`)).status === 204 ? createClipDoor(ask) : null; } catch { return null; }
+  })();
+  try { return await Promise.race([asked, gaveUp]); } finally { clearTimeout(timer); }
 }
