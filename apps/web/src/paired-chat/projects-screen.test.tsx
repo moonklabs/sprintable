@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// story 5228 (③) — the PROJECTS screen of a second computer / a phone (`PairedProjects`): the list the main computer already gives (`{id, name, slug, description}`), one press opens that project's stories inside the cell.
+// story 5228 (③) — the PROJECTS screen of a second computer / a phone (`PairedProjects`): the list the main computer already gives (`{id, name, slug, description}`), a press hands that project to the stories cell (`onPick`).
 // Every request must be a row of the allow table (contracts/wp-gateway-allow-v1.json, read here as the judge); the list reads only.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,13 +34,14 @@ const WORDS = '이 프로젝트가 하는 일을 한 줄로 적은 글';
 const PROJECTS = [{ id: P1, name: '첫 프로젝트', slug: 'first', description: WORDS }, { id: P2, name: '둘째 프로젝트', slug: 'second', description: null }, { id: 'not-a-uuid', name: '깨진', slug: 'x', description: 'a row without a real id' }];
 
 let asked: { method: string; url: string }[];
+let picked: { id: string; name: string }[];
 let answer: () => Response;
 let container: HTMLDivElement;
 let root: Root;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 
 beforeEach(() => {
-  asked = []; answer = () => json({ data: PROJECTS });
+  asked = []; picked = []; answer = () => json({ data: PROJECTS });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -57,7 +58,7 @@ afterEach(async () => { await act(async () => { root.unmount(); }); container.re
 
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const show = async (projectId: string | null, lang: 'ko' | 'en' = 'ko') => {
-  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><SidebarProvider open={false}><PairedProjects projectId={projectId} projectName={null} /></SidebarProvider></ToastProvider></NextIntlClientProvider>); });
+  await act(async () => { root.render(<NextIntlClientProvider locale={lang} messages={lang === 'ko' ? ko : en}><ToastProvider><SidebarProvider open={false}><PairedProjects projectId={projectId} onPick={(p) => picked.push(p)} /></SidebarProvider></ToastProvider></NextIntlClientProvider>); });
   await settle();
 };
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
@@ -83,15 +84,11 @@ describe('the projects screen', () => {
     expect(notCarried()).toEqual([]);
   });
 
-  it('⭐ a press opens the stories of THAT project inside the cell, and «목록으로» comes back to the list', async () => {
+  it('⭐ a press hands THAT project (id · name) to the stories cell, and asks for nothing more', async () => {
     await show(P1);
     await act(async () => { rows()[1]!.click(); }); await settle();
-    expect(q('paired-projects-open')).not.toBeNull();
-    expect(document.body.textContent).toContain('그 프로젝트의 스토리');
-    const stories = asked.filter((a) => a.url.startsWith('/api/stories?')).map((a) => new URL(a.url, 'http://x').searchParams.get('project_id'));
-    expect(stories).toEqual([P2]);
-    await act(async () => { q('paired-projects-back')!.click(); }); await settle();
-    expect(q('paired-projects')).not.toBeNull();
+    expect(picked).toEqual([{ id: P2, name: '둘째 프로젝트' }]);
+    expect(asked.map((a) => `${a.method} ${a.url}`)).toEqual(['GET /api/projects']);
     expect(notCarried()).toEqual([]);
   });
 
@@ -102,13 +99,6 @@ describe('the projects screen', () => {
     answer = () => json({ data: [] });
     await act(async () => { (q('paired-projects-failed')!.querySelector('button') as HTMLButtonElement).click(); }); await settle();
     expect(q('paired-projects-empty')).not.toBeNull();
-  });
-
-  it('the list and the opening of a project only read (the one write — a story\'s status — is the stories screen\'s own, asked for by a person in it)', async () => {
-    await show(P1);
-    await act(async () => { rows()[0]!.click(); }); await settle();
-    expect(asked.every((a) => a.method === 'GET')).toBe(true);
-    expect(notCarried()).toEqual([]);
   });
 
   it('the words follow the language of the window', async () => {

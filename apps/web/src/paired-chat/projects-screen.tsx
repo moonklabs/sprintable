@@ -1,27 +1,25 @@
 'use client';
 
 // story 5228 (③ · the screens of the main computer on a phone) — the PROJECTS of the person, in one screen that fits a cell of the phone's bottom menu: the list the main computer already gives
-// (`GET /api/projects` — the person's own projects of that organization, narrowed to the pairing's binding by the server), each with its name and, under it, the words the person wrote for that project (story 5237 — the main computer shows them beside the name); one press opens the STORIES of that
-// project inside the same cell (`PairedStories`, with «목록으로» back to this list). The list itself only reads; the stories screen it opens keeps its own one write (the status of a story, as in the stories cell). No new row of the allow table.
+// (`GET /api/projects` — the person's own projects of that organization, narrowed to the pairing's binding by the server), each with its name and, under it, the words the person wrote for that project (story 5237 — the main
+// computer's settings page draws the same two lines: name, then the words). The screen is opened from the project switcher's menu of the stories cell (story 5237: the main computer's switcher menu leads to the organization's
+// settings the same way); a press on a row hands that project back to the stories cell (`onPick`), which shows its stories. The list only reads; it asks for nothing but `GET /api/projects`.
 // The cell draws only inside itself: no tab bar, no address, no heading of its own; the rows are the web's ds `ListRow`, the empty / failed states the ds ones.
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button } from '@/components/ds/button';
 import { Chip } from '@/components/ds/chip';
 import { EmptyState } from '@/components/ds/empty-state';
 import { ErrorState } from '@/components/ds/error-state';
 import { ListRow } from '@/components/ds/list-row';
 import { fetchWithAuth } from '@/lib/db/client';
-import { PairedStories } from './stories-screen';
 
 interface ProjectRow { id: string; name: string; description: string | null } // (the list gives `{id, name, slug, description}` — the words are text, drawn as the row's second line; a project with none draws no second line)
 type Load<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; value: T };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function PairedProjects({ projectId }: { projectId: string | null; projectName: string | null }) {
+export function PairedProjects({ projectId, onPick }: { /** the project the stories cell shows now (marked in the list) */ projectId: string | null; onPick: (project: { id: string; name: string }) => void }) {
   const t = useTranslations('chats');
   const [projects, setProjects] = useState<Load<ProjectRow[]>>({ state: 'loading' });
-  const [open, setOpen] = useState<ProjectRow | null>(null);
 
   const ask = useCallback(async () => {
     setProjects({ state: 'loading' });
@@ -35,14 +33,6 @@ export function PairedProjects({ projectId }: { projectId: string | null; projec
   }, []);
   useEffect(() => { void ask(); }, [ask]);
 
-  if (open) {
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="paired-projects-open">
-        <div className="p-2"><Button type="button" variant="secondary" onClick={() => setOpen(null)} data-testid="paired-projects-back">{t('chatOnlyDocsBack')}</Button></div>
-        <PairedStories key={open.id} projectId={open.id} projectName={open.name} />
-      </div>
-    );
-  }
   if (projects.state === 'loading') return null;
   if (projects.state === 'failed') {
     return <div className="flex min-h-0 flex-1 items-center justify-center p-4"><ErrorState title={t('chatOnlyDocsProjectsFailed')} onRetry={() => { void ask(); }} data-testid="paired-projects-failed" /></div>;
@@ -56,7 +46,7 @@ export function PairedProjects({ projectId }: { projectId: string | null; projec
         {projects.value.map((p) => (
           <li key={p.id}>
             <ListRow
-              onPress={() => setOpen(p)}
+              onPress={() => onPick({ id: p.id, name: p.name })}
               title={p.name || t('chatOnlyDocsUntitled')}
               subtitle={p.description ?? undefined}
               trailing={p.id === projectId ? <Chip tone="action" dot data-testid="paired-projects-current">{t('chatOnlyProjectsCurrent')}</Chip> : null}

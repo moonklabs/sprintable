@@ -12,12 +12,13 @@ import { EmptyState } from '@/components/ds/empty-state';
 import { IconButton } from '@/components/ds/icon-button';
 import { useOpenRequest, type OpenRequest } from './open-request';
 import { PairedSearchButton } from './search-context';
+import { PairedProjects } from './projects-screen';
 import { ErrorState } from '@/components/ds/error-state';
 import { Input } from '@/components/ds/input';
 import { ListRow } from '@/components/ds/list-row';
 import { NativeSelect } from '@/components/ds/select';
 import { EntityPreviewModal } from '@/components/chat/embed-card';
-import { DropdownMenu } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { SwitcherMenuFrame, SwitcherProjectGroup, SwitcherTrigger } from '@/components/nav/project-switcher-parts';
 import { STORY_STATUS_STYLE } from '@/components/work-list/story-status-style';
 import { cn } from '@/lib/utils';
@@ -47,6 +48,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   const [view, setView] = useState<'list' | 'board'>('list'); // (the main window's pair of icons, list ↔ board; its own default follows the width — here the list stays the first sight)
   const [projects, setProjects] = useState<Load<ProjectEntry[]>>(projectId ? { state: 'ready', value: [{ id: projectId, name: projectName ?? '' }] } : { state: 'loading' });
   const [chosen, setChosen] = useState<string | null>(projectId);
+  const [listing, setListing] = useState(false); // story 5237: the project list (name · words) is open in the cell — reached from the switcher's menu, as the main computer's switcher menu leads to the organization's settings
   const [asked, setAsked] = useState('');
   const [typed, setTyped] = useState('');
   const [status, setStatus] = useState('');
@@ -65,6 +67,7 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
   useLayoutEffect(() => { chosenNow.current = chosen; });
   // a story picked in the window's search opens in the reading pane (its project first, when it is not the one shown)
   const onOpenRequest = useCallback((r: OpenRequest) => {
+    setListing(false);
     if (r.projectId !== chosenNow.current) { wanted.current = { id: r.id, title: r.title }; setChosen(r.projectId); setAsked(''); setTyped(''); setStatus(''); return; }
     setSaid(null); setOpen({ id: r.id, title: r.title });
   }, []);
@@ -149,6 +152,21 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
     return <div className="flex min-h-0 flex-1 items-center justify-center p-4" data-testid="paired-stories-no-projects"><EmptyState title={t('chatOnlyDocsNoProjects')} /></div>;
   }
 
+  if (listing) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="paired-stories-listing">
+        <div className="p-2"><Button type="button" variant="secondary" onClick={() => setListing(false)} data-testid="paired-stories-listing-back">{t('chatOnlyStoriesList')}</Button></div>
+        <PairedProjects
+          projectId={chosen}
+          onPick={(p) => {
+            setProjects((was) => (was.state === 'ready' && !was.value.some((x) => x.id === p.id) ? { state: 'ready', value: [...was.value, { id: p.id, name: p.name }] } : was));
+            setChosen(p.id); setAsked(''); setTyped(''); setStatus(''); setListing(false);
+          }}
+        />
+      </div>
+    );
+  }
+
   const switcher = (
         <DropdownMenu>
           <SwitcherTrigger projectName={projects.value.find((p) => p.id === chosen)?.name ?? ''} aria-label={t('chatOnlyDocsProject')} data-testid="paired-stories-project" />
@@ -159,6 +177,8 @@ export function PairedStories({ projectId, projectName }: { projectId: string | 
               labels={{ loading: tCommon('loading'), orgSettings: tNav('switcherOrgSettingsAria'), newProject: tNav('switcherNewProject') }}
               onPick={(id) => { setChosen(id); setAsked(''); setTyped(''); setStatus(''); }}
             />
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="pl-5" onClick={() => setListing(true)} data-testid="paired-stories-projects-list"><span className="text-sm">{t('chatOnlyProjectsList')}</span></DropdownMenuItem>
           </SwitcherMenuFrame>
         </DropdownMenu>
   );
