@@ -69,6 +69,8 @@ function systemClipboard() {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // (the page asks the platform's async digest; its answer comes from the machine's own thread, which no fake clock moves — on a slower machine the wipe request would go out after the assertion. The test answers the same digest in the same turn instead.)
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (_a: AlgorithmIdentifier, d: BufferSource) => { const h = createHash('sha256').update(d as Uint8Array).digest(); return h.buffer.slice(h.byteOffset, h.byteOffset + h.byteLength); });
   asked = []; doorAsked = []; doorRespond = () => new Response(null, { status: 403 });
   respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : json({ error: { code: 'x' } }, 502));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
