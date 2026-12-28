@@ -17,7 +17,9 @@ vi.mock('next/navigation', () => import('./shims/navigation'));
 vi.mock('next/link', () => import('./shims/link'));
 vi.mock('next/image', () => import('./shims/image'));
 
+import { createHash } from 'node:crypto';
 import { PairedAgentKeys, KEY_POLL_MS, KEY_ASK_WINDOW_MS, KEY_CLIPBOARD_CLEAR_MS } from './agent-keys';
+import { CLIP_PREFIX, CLIP_PROBE_MS } from './clip-door';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -40,19 +42,41 @@ let respond: (a: Asked) => Response | Promise<Response>;
 let container: HTMLDivElement;
 let root: Root;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
-const needs = () => json({ error: { code: 'secret_op_needs_approval', message: 'secret_op_needs_approval', request_handle: HANDLE, confirm_code: '4821' } }, 403);
-const notYet = () => json({ error: { code: 'secret_op_not_authorized', message: 'secret_op_not_authorized' } }, 403);
+// the refusals are NOT made up here: they are the server's real answers, from the file the server's own test holds to (backend/tests/test_5236_secret_op_refusal_shapes.py) — if the server's shape moves, that test and the file move, and this screen is tested on the new one
+const SHAPES = (JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../../../../contracts/secret-op-refusal-shapes-v1.json'), 'utf8')) as { shapes: Record<string, { status: number; error: Record<string, string> }> }).shapes;
+const refusal = (name: string, extra: Record<string, string> = {}) => json({ data: null, error: { ...SHAPES[name]!.error, ...extra }, meta: null }, SHAPES[name]!.status);
+const needs = () => refusal('needs_approval', { request_handle: HANDLE, confirm_code: '4821' });
+const notYet = () => refusal('not_authorized');
 const made = () => json({ data: { id: 'k2', key_prefix: 'sk-new999', api_key: SECRET, mcp_config: { servers: {} } } }, 201);
 const isKeys = (a: Asked) => a.url.startsWith(`/api/agents/${AGENT}/api-key`);
 const writes = () => asked.filter((a) => isKeys(a) && a.method !== 'GET');
 
+/** the app's door to the clipboard's wipe (desktop-electron/src/paired-clipboard-door.ts — its own test holds the app to this): by default this window has NONE (403) */
+let doorAsked: Asked[] = [];
+let doorRespond: (a: Asked) => Response | Promise<Response> = () => new Response(null, { status: 403 });
+/** a system clipboard the PAGE CAN WRITE BUT NOT READ (no `readText` at all), and the app's door as the app answers it: a wipe clears the clipboard only when it holds exactly the text whose sha256 was named */
+function systemClipboard() {
+  const st = { text: '', door: true };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async (x: string) => { st.text = x; }) } });
+  doorRespond = (a) => {
+    if (!st.door) return new Response(null, { status: 403 });
+    if (a.url === `${CLIP_PREFIX}ping`) return new Response(null, { status: 204 });
+    if (a.url === `${CLIP_PREFIX}wipe` && a.method === 'POST' && /^[0-9a-f]{64}$/.test(a.body ?? '') && st.text !== '' && createHash('sha256').update(st.text).digest('hex') === a.body) { st.text = ''; return json({ wiped: true }); }
+    return json({ wiped: false });
+  };
+  return st;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
-  asked = [];
+  // (the page asks the platform's async digest; its answer comes from the machine's own thread, which no fake clock moves — on a slower machine the wipe request would go out after the assertion. The test answers the same digest in the same turn instead.)
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (_a: AlgorithmIdentifier, d: BufferSource) => { const h = createHash('sha256').update(d as Uint8Array).digest(); return h.buffer.slice(h.byteOffset, h.byteOffset + h.byteLength); });
+  asked = []; doorAsked = []; doorRespond = () => new Response(null, { status: 403 });
   respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : json({ error: { code: 'x' } }, 502));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const a: Asked = { method: (init?.method ?? 'GET').toUpperCase(), url: String(input), body: typeof init?.body === 'string' ? init.body : null, at: Date.now() };
+    if (a.url.startsWith(CLIP_PREFIX)) { doorAsked.push(a); return doorRespond(a); } // (the app's own door: never a request of the road to the other computer)
     asked.push(a);
     return respond(a);
   }));
@@ -123,6 +147,31 @@ describe('make a key', () => {
     expect(q('paired-agent-keys-notice')?.textContent).not.toContain('발급됐을 수');
   });
 
+  it('⭐ the word of a refusal is read from the MESSAGE when the code is the envelope\'s generic one, and from the code when the server puts the word there: a 403 with another message ends the asking as a refusal, never as «not yet»', async () => {
+    // (a) the server's real shape (code FORBIDDEN · message = the word) keeps asking until the phone says yes
+    phoneSaysYesAfter(20_000, made);
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(25_000);
+    expect(q('paired-agent-keys-value') ?? document.getElementById('paired-agent-keys-value')).not.toBeNull();
+    expect(writes().length).toBeGreaterThanOrEqual(3);
+    await act(async () => { root.unmount(); }); asked = []; root = createRoot(container);
+    // (b) the word as the CODE (a server that structures it, as it does round 1) is the same word
+    let began = 0;
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : began === 0 ? ((began = a.at), needs()) : a.at - began >= 20_000 ? made() : json({ error: { code: 'secret_op_not_authorized', message: 'secret_op_not_authorized' } }, 403));
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(25_000);
+    expect(document.getElementById('paired-agent-keys-value')).not.toBeNull();
+    await act(async () => { root.unmount(); }); asked = []; root = createRoot(container);
+    // (c) a 403 whose message is not one of the rules' words is a refusal: one more try is NOT made, the notice says it failed
+    respond = (a) => (a.method === 'GET' ? json({ data: [keyRow] }) : a.body && a.body.includes('request_handle') ? json({ data: null, error: { code: 'FORBIDDEN', message: 'something else' }, meta: null }, 403) : needs());
+    await mount();
+    await press('paired-agent-keys-make');
+    await tick(30_000);
+    expect(writes().length).toBe(2);
+    expect(q('paired-agent-keys-notice')?.textContent).toContain('요청을 보내지 못했어요');
+  });
   it('⭐ a «later» answer\'s own time is followed (the next asking is not before it), and a lost answer ends as «the key may have been made», never as a plain «no»', async () => {
     let n = 0;
     respond = (a) => {
@@ -222,27 +271,102 @@ describe('the plaintext key', () => {
     root = createRoot(container);
   });
 
-  it('⭐ what was copied is wiped from the clipboard after 60 s — and at once when the dialog closes; a clipboard that now holds something else is left alone', async () => {
-    let clip = '';
-    const writeText = vi.fn(async (t: string) => { clip = t; });
-    const readText = vi.fn(async () => clip);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText } });
+  it('⭐ what was copied is wiped from the clipboard after 60 s — and at once when the dialog closes; a clipboard that now holds something else is left alone; the page names only the key\'s sha256 and never reads the clipboard', async () => {
+    const sys = systemClipboard();
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-copy');
-    expect(clip).toBe(SECRET);
-    await tick(KEY_CLIPBOARD_CLEAR_MS - 1_000); expect(clip).toBe(SECRET);
-    await tick(1_500); expect(clip).toBe('');
+    expect(sys.text).toBe(SECRET);
+    await tick(KEY_CLIPBOARD_CLEAR_MS - 1_000); expect(sys.text).toBe(SECRET);
+    await tick(1_500); expect(sys.text).toBe('');
     // closing wipes at once
-    await press('paired-agent-keys-copy'); expect(clip).toBe(SECRET);
-    await press('paired-agent-keys-done'); expect(clip).toBe('');
+    await press('paired-agent-keys-copy'); expect(sys.text).toBe(SECRET);
+    await press('paired-agent-keys-done'); expect(sys.text).toBe('');
     // something else was copied meanwhile: not touched
     phoneSaysYesAfter(0, made);
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-copy');
-    clip = 'the person\'s own text';
-    await tick(KEY_CLIPBOARD_CLEAR_MS + 100); expect(clip).toBe('the person\'s own text');
+    sys.text = 'the person\'s own text';
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 100); expect(sys.text).toBe('the person\'s own text');
+    // what went to the app: only 64 hex letters, never the key (and the window has no way to read the clipboard)
+    const wipes = doorAsked.filter((a) => a.url === `${CLIP_PREFIX}wipe`);
+    expect(wipes.length).toBeGreaterThanOrEqual(3);
+    for (const w of wipes) { expect(w.method).toBe('POST'); expect(w.body).toMatch(/^[0-9a-f]{64}$/); expect(w.body).not.toContain(SECRET); }
+    expect('readText' in (navigator.clipboard as object)).toBe(false);
+  });
+
+  it('⭐ a window whose app has NO clipboard door neither wipes nor promises a wipe — the promise line is shown only when the door answered', async () => {
+    const sys = systemClipboard(); sys.door = false;
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    expect(q('paired-agent-keys-clipboard-note')).toBeNull();
+    await press('paired-agent-keys-copy'); expect(sys.text).toBe(SECRET);
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000); expect(sys.text).toBe(SECRET);
+    await press('paired-agent-keys-done'); expect(sys.text).toBe(SECRET);
+    expect(doorAsked.map((a) => a.url)).toEqual([`${CLIP_PREFIX}ping`]); // (it asked once whether the door is there, and nothing more)
+    const withDoor = systemClipboard();
+    await act(async () => { root.unmount(); }); root = createRoot(container);
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    expect(q('paired-agent-keys-clipboard-note')?.textContent).toContain('60초'); expect(withDoor.door).toBe(true);
+  });
+
+  it('⭐ a copy and a close that come BEFORE the app has answered the door question are not dropped: the wipe waits for the answer and then goes through', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let answer: (() => void) | null = null;
+    doorRespond = (a) => (a.url.endsWith('/ping') ? new Promise<Response>((res) => { answer = () => res(inner(a) as Response); }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy'); expect(sys.text).toBe(SECRET);
+    await press('paired-agent-keys-done'); // (the door question is still open: the close cannot wipe yet)
+    expect(sys.text).toBe(SECRET);
+    await act(async () => { answer?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(sys.text).toBe('');
+  });
+
+  it('⭐ an app whose door question is never answered in time is «no door»: the copy and the close wait for the question only that long, then nothing is wiped blind — and a late «yes» does not turn the wipe on', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let answer: (() => void) | null = null;
+    doorRespond = (a) => (a.url.endsWith('/ping') ? new Promise<Response>((res) => { answer = () => res(inner(a) as Response); }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy'); await press('paired-agent-keys-done');
+    expect(sys.text).toBe(SECRET);
+    await tick(CLIP_PROBE_MS + 500); // (the limit passed: the held wipe stopped waiting)
+    await act(async () => { answer?.(); await vi.advanceTimersByTimeAsync(50); }); // (the «yes» that comes after the limit)
+    await tick(KEY_CLIPBOARD_CLEAR_MS + 6_000);
+    expect(sys.text).toBe(SECRET);
+    expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(0);
+  });
+
+  it('a door that answers «yes» only after the limit does not bring the promise line back while the dialog is still open', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let answer: (() => void) | null = null;
+    doorRespond = (a) => (a.url.endsWith('/ping') ? new Promise<Response>((res) => { answer = () => res(inner(a) as Response); }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    expect(q('paired-agent-keys-done')).not.toBeNull(); // (the dialog is open — the line would be on screen if the door counted)
+    await tick(CLIP_PROBE_MS + 500);
+    await act(async () => { answer?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-done')).not.toBeNull();
+    expect(q('paired-agent-keys-clipboard-note')).toBeNull();
+    await press('paired-agent-keys-copy'); await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
+    expect(sys.text).toBe(SECRET); // (no door, no wipe, no promise)
+  });
+
+  it('an app that gives no answer to a wipe is asked once more, later (and once only)', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let silent = true;
+    doorRespond = (a) => (a.url.endsWith('/wipe') && silent ? new Response(null, { status: 503 }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy'); await tick(KEY_CLIPBOARD_CLEAR_MS + 100);
+    expect(sys.text).toBe(SECRET); expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(1);
+    silent = false; await tick(6_000);
+    expect(sys.text).toBe(''); expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(2);
   });
 });
 
@@ -265,11 +389,11 @@ describe('end a key · refusals', () => {
   });
 
   it('a connection that may not (the server\'s word) is told in plain words and gets no form; too many requests and an unknown failure have their own words', async () => {
-    respond = () => json({ error: { code: 'secret_op_forbidden' } }, 403);
+    respond = () => refusal('forbidden');
     await mount();
     expect(document.body.textContent).toContain('이 컴퓨터로는 키를 발급하거나 무효화할 수 없어요');
     expect(q('paired-agent-keys-form')).toBeNull();
-    respond = (a) => (a.method === 'GET' ? json({ data: [] }) : json({ error: { code: 'secret_op_rate_limited' } }, 429));
+    respond = (a) => (a.method === 'GET' ? json({ data: [] }) : refusal('rate_limited'));
     await act(async () => { root.unmount(); }); root = createRoot(container); await mount();
     await press('paired-agent-keys-make');
     expect(q('paired-agent-keys-notice')?.textContent).toContain('요청이 너무 잦아요');
@@ -281,8 +405,6 @@ describe('end a key · refusals', () => {
 });
 
 describe('codex round 1 · the edges of the plaintext and of the list', () => {
-  const clipboardOf = () => { let clip = ''; const writeText = vi.fn(async (x: string) => { clip = x; }); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText: async () => clip } }); return () => clip; };
-
   it('⭐ the card stays busy until the key\'s body is read: no second make under it, and a body that comes after [그만두기] shows nothing', async () => {
     let finish: (() => void) | null = null;
     respond = (a) => {
@@ -334,36 +456,35 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
 
   it('⭐ a copy still being made when the dialog closes is wiped as soon as it is done; and a window with no clipboard API (the old-style copy) is wiped the same way', async () => {
     // pending write
-    let clip = ''; let done: (() => void) | null = null;
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => (x === '' ? Promise.resolve().then(() => { clip = ''; }) : new Promise<void>((r) => { done = () => { clip = x; r(); }; })), readText: async () => clip } });
+    const sys = systemClipboard(); let done: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => new Promise<void>((r) => { done = () => { sys.text = x; r(); }; }) } });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await act(async () => { q('paired-agent-keys-copy')!.click(); });
     await press('paired-agent-keys-done');
     await act(async () => { done?.(); await vi.advanceTimersByTimeAsync(100); });
-    expect(clip).toBe('');
+    expect(sys.text).toBe('');
     // no clipboard API: the old-style copy (a selected textarea + execCommand)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
-    const copies: string[] = [];
-    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => { copies.push((document.activeElement as HTMLTextAreaElement).value); return true; }) });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => { sys.text = (document.activeElement as HTMLTextAreaElement).value; return true; }) });
     phoneSaysYesAfter(0, made);
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-copy');
-    expect(copies).toEqual([SECRET]);
+    expect(sys.text).toBe(SECRET);
     await press('paired-agent-keys-done');
-    expect(copies).toEqual([SECRET, '']);
+    expect(sys.text).toBe('');
   });
 
   it('the onboarding message (it holds the key and the MCP setup) is copied once and wiped like the key', async () => {
-    const clip = clipboardOf();
+    const sys = systemClipboard();
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await press('paired-agent-keys-copy-onboarding');
-    expect(clip()).toContain(SECRET); expect(clip()).toContain('servers');
+    expect(sys.text).toContain(SECRET); expect(sys.text).toContain('servers');
     await tick(KEY_CLIPBOARD_CLEAR_MS + 100);
-    expect(clip()).toBe('');
+    expect(sys.text).toBe('');
   });
 
   it('a key that has run out is not shown as usable, several live keys are all listed, and the words say that a new key ends EVERY key in use', async () => {
@@ -486,43 +607,49 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     expect(document.body.textContent).toContain('키 목록을 불러오지 못했어요');
   });
 
-  it('⭐ a clipboard that never answers does not keep the key: the wipe is written after 2 s without the answer', async () => {
-    const written: string[] = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { written.push(x); }, readText: () => new Promise<string>(() => undefined) } });
+  it('⭐ an app that never answers a wipe does not hold the card: the dialog closes at once, the wipe is asked once more later, and never more than that', async () => {
+    const sys = systemClipboard(); const inner = doorRespond;
+    doorRespond = (a) => (a.url.endsWith('/wipe') ? new Promise<Response>(() => undefined) : inner(a));
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await act(async () => { q('paired-agent-keys-copy')!.click(); });
     await press('paired-agent-keys-done');
+    expect(q('paired-agent-keys-done')).toBeNull(); // (the dialog is gone: the key is not kept on screen for an app that does not answer)
     await tick(2_500);
-    expect(written).toEqual([SECRET, '']);
+    expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(1);
+    await tick(200_000);
+    expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(2); // (once more, and no more)
+    expect(sys.text).toBe(SECRET); // (an app that never answers cannot be made to wipe: the page does not wipe blind)
   });
 
-  it('⭐ a copy write that never answers does not hold the key: the dialog closes, and the key that lands late is wiped', async () => {
-    const written: string[] = []; let land: (() => void) | null = null;
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? Promise.resolve() : new Promise<void>((res) => { land = () => res(); }); }, readText: async () => (written.filter((x) => x !== '').length ? SECRET : '') } });
+  it('⭐ a copy write that never answers does not hold the key: the dialog closes, and the key that lands late is wiped when it lands', async () => {
+    const sys = systemClipboard(); let land: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => new Promise<void>((res) => { land = () => { sys.text = x; res(); }; }) } });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await act(async () => { q('paired-agent-keys-copy')!.click(); });
     await press('paired-agent-keys-done');
     await tick(1_000);
-    expect(written).toEqual([SECRET, '']); // (the close wipes what may land; the page does not keep waiting)
+    expect(sys.text).toBe(''); // (the close asked the app; nothing was on the clipboard yet)
     await act(async () => { land?.(); await vi.advanceTimersByTimeAsync(50); });
-    expect(written.filter((x) => x === '').length).toBeGreaterThanOrEqual(1);
+    expect(sys.text).toBe(''); // (it landed after the dialog was gone: wiped right when it landed)
   });
 
-  it('a clearing write that gives no answer is tried once more a little later', async () => {
-    const written: string[] = []; let stuck = true;
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' && stuck ? new Promise<void>(() => undefined) : Promise.resolve(); }, readText: async () => SECRET } });
+  it('an app that gives no answer to the wipe of a closed dialog is asked once more a little later', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let stuck = true;
+    doorRespond = (a) => (a.url.endsWith('/wipe') && stuck ? new Promise<Response>(() => undefined) : inner(a));
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await act(async () => { q('paired-agent-keys-copy')!.click(); });
     await press('paired-agent-keys-done');
     await tick(2_500); stuck = false;
+    expect(sys.text).toBe(SECRET);
     await tick(6_000);
-    expect(written).toEqual([SECRET, '', '']);
+    expect(sys.text).toBe('');
+    expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(2);
   });
 
   it('a copy write that never answers, with the dialog still open, ends as «copy failed — select by hand» after a few seconds', async () => {
@@ -538,22 +665,21 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
   });
 
   it('⭐ a copy write that lands AFTER the 4 s bound (and after the dialog closed) is wiped when it lands', async () => {
-    const written: string[] = []; let land: (() => void) | null = null;
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? Promise.resolve() : new Promise<void>((res) => { land = () => res(); }); }, readText: async () => (written.includes(SECRET) ? SECRET : '') } });
+    const sys = systemClipboard(); let land: (() => void) | null = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => new Promise<void>((res) => { land = () => { sys.text = x; res(); }; }) } });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await act(async () => { q('paired-agent-keys-copy')!.click(); });
     await press('paired-agent-keys-done');
     await tick(6_000);
-    const before = written.filter((x) => x === '').length;
     await act(async () => { land?.(); await vi.advanceTimersByTimeAsync(50); });
-    expect(written.filter((x) => x === '').length).toBeGreaterThan(before);
+    expect(sys.text).toBe('');
   });
 
-  it('⭐ an OLD copy that lands late does not take the place of a newer copy: the newer one is still wiped', async () => {
-    const written: string[] = []; const lands: (() => void)[] = []; let holds = '';
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) holds = x; res(); }); }); }, readText: async () => holds } });
+  it('⭐ an OLD copy that lands late does not take the place of a newer copy: the newer one is still wiped, and the old one\'s wipe leaves the newer text alone', async () => {
+    const sys = systemClipboard(); const lands: (() => void)[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) sys.text = x; res(); }); }) } });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
@@ -561,14 +687,15 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await tick(5_000); // (copy A is past its bound: told «failed»)
     await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
     await act(async () => { lands[1]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy B lands)
-    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy A answers late; the clipboard still holds B)
+    await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (copy A answers late; the clipboard still holds B — A's wipe must not touch it)
+    expect(sys.text).toContain(SECRET); expect(sys.text.length).toBeGreaterThan(SECRET.length);
     await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
-    expect(holds).toBe(''); // (nothing of this card is left on the clipboard)
+    expect(sys.text).toBe(''); // (nothing of this card is left on the clipboard)
   });
 
   it('⭐ an older copy that answers OK after a newer copy (inside the bound) does not take the newer copy\'s place: the newer one is wiped at its own time', async () => {
-    const lands: (() => void)[] = []; let holds = '';
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { if (x === '') { holds = ''; return Promise.resolve(); } return new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) holds = x; res(); }); }); }, readText: async () => holds } });
+    const sys = systemClipboard(); const lands: (() => void)[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => new Promise<void>((res) => { const n = lands.length; lands.push(() => { if (n !== 0) sys.text = x; res(); }); }) } });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
@@ -576,37 +703,25 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
     await act(async () => { lands[1]?.(); await vi.advanceTimersByTimeAsync(50); });
     await act(async () => { lands[0]?.(); await vi.advanceTimersByTimeAsync(50); }); // (A answers OK, after B, inside its 4 s)
-    expect(holds).not.toBe('');
+    expect(sys.text).not.toBe('');
     await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
-    expect(holds).toBe('');
-  });
-
-  it('a clearing write that never answers gets ONE retry per copy, not more — and a retry after the card is gone clears nothing it cannot read as the key', async () => {
-    const written: string[] = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x: string) => { written.push(x); return x === '' ? new Promise<void>(() => undefined) : Promise.resolve(); }, readText: async () => { throw new Error('denied'); } } });
-    phoneSaysYesAfter(0, made);
-    await mount();
-    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
-    await act(async () => { q('paired-agent-keys-copy')!.click(); });
-    await act(async () => { root.unmount(); });
-    await tick(200_000);
-    expect(written).toEqual([SECRET, '']); // (first wipe blind and stuck; the retry cannot read the clipboard, so it writes nothing)
+    expect(sys.text).toBe('');
   });
 
   it('⭐ copy A worked, copy B was refused: closing still wipes A (every copy has its own entry)', async () => {
-    let holds = '';
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { if (x.includes('Onboard') || x.includes('llms.txt')) throw new Error('refused'); holds = x; }, readText: async () => holds } });
+    const sys = systemClipboard();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => { if (x.includes('Onboard') || x.includes('llms.txt')) throw new Error('refused'); sys.text = x; } } });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn(() => false) });
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     await act(async () => { q('paired-agent-keys-copy')!.click(); });
-    expect(holds).toBe(SECRET);
+    expect(sys.text).toBe(SECRET);
     await act(async () => { q('paired-agent-keys-copy-onboarding')!.click(); });
-    expect(holds).toBe(SECRET); // (B was refused: the clipboard still holds A)
+    expect(sys.text).toBe(SECRET); // (B was refused: the clipboard still holds A)
     await press('paired-agent-keys-done');
     await tick(100);
-    expect(holds).toBe('');
+    expect(sys.text).toBe('');
   });
 
   it('⭐ one word for one thing: the keys screen says 발급 / 무효화 (as the settings screen does) — never 만들 / 끄기 / 꺼 — and the same in English (generate / revoke)', () => {
@@ -636,3 +751,12 @@ describe('codex round 1 · the edges of the plaintext and of the list', () => {
     expect(settings).not.toContain('sprintable.ai/llms.txt');
   });
 });
+
+describe('[SID:5236] the end-a-key dialog tells that a connected agent stops within about a minute (the MCP door re-checks a key it has seen only every 60 s — measured in the key walk: 15 s later the same request was refused)', () => {
+  it('both languages say so, with the number of minutes', () => {
+    const body = (m: unknown): string => (m as { chats: Record<string, string> }).chats.chatOnlyAgentKeysEndBody;
+    expect(body(en)).toMatch(/within about a minute/);
+    expect(body(ko)).toMatch(/1분쯤 안에/);
+  });
+});
+
