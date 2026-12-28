@@ -33,3 +33,21 @@ def test_the_kinds_the_sentence_names_are_kinds_the_tool_takes_and_the_argument_
         SendChatInput(conversation_id="11111111-2222-4333-8444-555555555555", content="x", message_kind=kind)  # accepted as given
     desc = SendChatInput.model_fields["message_kind"].description or ""
     assert "상태 · 진행 글은 ack, 끝 보고는 result" in desc and "한 번 더 갈 수 있다" in desc
+
+
+def test_a_progress_card_goes_out_marked_ack_so_a_reader_that_only_read_is_not_handed_it_again(monkeypatch):
+    """codex (5264): the tool we recommend for status reports built its message with no kind at all, so the host could not tell it from a question."""
+    import asyncio
+
+    from sprintable_mcp.tools import progress_report as pr
+
+    seen: list[SendChatInput] = []
+
+    async def fake_send(args):
+        seen.append(args)
+        return []
+
+    monkeypatch.setattr(pr, "send_chat_message", fake_send)
+    args = pr.SendProgressReportInput(conversation_id="11111111-2222-4333-8444-555555555555", headline="h", items=[{"label": "a", "status": "done"}])
+    asyncio.run(pr.send_progress_report(args))
+    assert len(seen) == 1 and seen[0].message_kind == "ack", [getattr(x, "message_kind", None) for x in seen]
