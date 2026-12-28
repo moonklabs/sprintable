@@ -6341,7 +6341,7 @@
     "chatOnlyAgentKeysExpires": "{date}까지 쓸 수 있어요",
     "chatOnlyAgentKeysEnd": "무효화",
     "chatOnlyAgentKeysEndOne": "키 {n}번({prefix}...) 무효화",
-    "chatOnlyAgentKeysEndBody": "{prefix}... 키를 무효화하면 이 키로 연결된 에이전트는 더 이상 인증되지 않아요. 폰에서 한 번 승인해야 해요.",
+    "chatOnlyAgentKeysEndBody": "{prefix}... 키를 무효화하면 이 키로 연결된 에이전트는 더 이상 인증되지 않아요. 이미 연결된 에이전트는 1분쯤 안에 멈춰요. 폰에서 한 번 승인해야 해요.",
     "chatOnlyAgentKeysEndConfirm": "무효화 요청",
     "chatOnlyAgentKeysReplaces": "새 키를 발급하면 지금 쓰는 키는 모두 무효화돼요.",
     "chatOnlyAgentKeysPhoneNote": "키를 발급하거나 무효화하려면 본체 컴퓨터 주인의 폰에서 한 번 승인해야 해요.",

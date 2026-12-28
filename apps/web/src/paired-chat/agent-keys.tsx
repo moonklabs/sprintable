@@ -16,6 +16,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogFooter, 
 import { Input } from '@/components/ds/input';
 import { NativeSelect } from '@/components/ds/select';
 import { copyTextSafely } from '@/lib/clipboard';
+import { probeClipDoor, type ClipDoor } from './clip-door';
 import { fetchWithAuth } from '@/lib/db/client';
 import { TEMP_TOOLSET_CATALOG } from '@/lib/toolset-catalog';
 import { readLater } from './carried-fetch';
@@ -31,7 +32,7 @@ export const KEY_CLIPBOARD_CLEAR_MS = 60_000;
 const BODY_WITHIN_MS = 20_000;
 type Held = { text: string; timer: ReturnType<typeof setTimeout>; retried: boolean };
 const CLIPBOARD_RETRY_MS = 5_000;
-const CLIPBOARD_WITHIN_MS = 2_000; // the clipboard of a browser can sit on a permission question for ever: it is asked for 2 s, then wiped blind
+const CLIPBOARD_WITHIN_MS = 2_000; // a write (or the app's answer to a wipe) that gives no answer in this long is given up on for the moment
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HANDLE = /^[0-9a-zA-Z_-]{8,128}$/;
@@ -172,6 +173,8 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const [endTarget, setEndTarget] = useState<KeyRow | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [copied, setCopied] = useState(false);
+  const [clipDoor, setClipDoor] = useState<ClipDoor | null>(null); // the app's door to the clipboard's wipe — null while it is not known to be there: nothing is wiped and nothing is promised
+  const clipDoorRef = useRef<ClipDoor | null>(null);
   const [now, setNow] = useState(() => Date.now()); // «now» for the one question «has this key run out?» — moved by a timer to the next expiry, so a key that runs out while the card is open leaves the list
   const alive = useRef(true);
   const op = useRef<AbortController | null>(null);
@@ -181,20 +184,16 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const copySeq = useRef(0); // one number per copy press: only the LAST copy may tell the person that it failed
   const shownGen = useRef(0); // one number per dialog: a copy that finishes after its dialog was closed wipes at once
 
-  /** wipes ONE copy: only when the clipboard still holds exactly its text (a later copy of the person's own is not touched; a clipboard that cannot be read is wiped), the same two ways the copy was made. A clearing write that gives no answer is tried once more later — and that retry only clears what it can READ as this text */
-  const wipeHeld = useCallback(async (h: Held, blind: boolean): Promise<void> => {
+  /** wipes ONE copy through the app's door: the app clears the clipboard only when it holds exactly this text (what the person copied meanwhile is left alone); no door = nothing is wiped. An app that gives no answer is asked once more later */
+  const wipeHeld = useCallback(async (h: Held): Promise<void> => {
     clearTimeout(h.timer); held.current.delete(h);
-    try {
-      const clip = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-      let readable = false;
-      if (clip?.readText) { try { if ((await within(CLIPBOARD_WITHIN_MS, clip.readText())) !== h.text) return; readable = true; } catch { /* (cannot be read or no answer) */ } }
-      if (!readable && !blind) return;
-      try { await within(CLIPBOARD_WITHIN_MS, copyTextSafely('')); } catch {
-        if (!h.retried) { h.retried = true; setTimeout(() => { void wipeHeld(h, false); }, CLIPBOARD_RETRY_MS); } // (a clipboard that never answers is all that is left to say; at most one retry per copy)
-      } // (a refusal is all there is: the 60 s are a reduction, not a promise)
-    } catch { /* (same) */ }
+    const door = clipDoorRef.current;
+    if (door === null) return;
+    try { await within(CLIPBOARD_WITHIN_MS, door.wipeIfSame(h.text)); } catch {
+      if (!h.retried) { h.retried = true; setTimeout(() => { void wipeHeld(h); }, CLIPBOARD_RETRY_MS); } // (an app that does not answer is all that is left to say; at most one retry per copy — the 60 s are a reduction, not a promise)
+    }
   }, []);
-  const wipeAll = useCallback(async (): Promise<void> => { await Promise.all([...held.current].map((h) => wipeHeld(h, true))); }, [wipeHeld]);
+  const wipeAll = useCallback(async (): Promise<void> => { await Promise.all([...held.current].map((h) => wipeHeld(h))); }, [wipeHeld]);
 
   const read = useCallback(async () => {
     const seq = ++readSeq.current;
@@ -216,6 +215,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     } catch { if (seq === readSeq.current && alive.current) setKeys({ state: 'failed' }); }
   }, [agentId]);
   useEffect(() => { void read(); }, [read]);
+  useEffect(() => { let on = true; void probeClipDoor().then((d) => { if (on) { clipDoorRef.current = d; setClipDoor(d); } }); return () => { on = false; }; }, []);
 
   useEffect(() => {
     if (keys.state !== 'ready') return undefined;
@@ -295,17 +295,17 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const copy = async (text: string): Promise<void> => {
     const gen = shownGen.current;
     const seq = ++copySeq.current;
-    const h: Held = { text, retried: false, timer: setTimeout(() => { void wipeHeld(h, true); }, KEY_CLIPBOARD_CLEAR_MS) };
+    const h: Held = { text, retried: false, timer: setTimeout(() => { void wipeHeld(h); }, KEY_CLIPBOARD_CLEAR_MS) };
     held.current.add(h); // (registered BEFORE the write: a write that never answers may still land later, and the close · the 60 s wipe it)
     let r: Awaited<ReturnType<typeof copyTextSafely>>;
     const writing = copyTextSafely(text);
     try { r = await within(CLIPBOARD_WITHIN_MS * 2, writing); } catch {
       r = { ok: false } as Awaited<ReturnType<typeof copyTextSafely>>;
       // (the write gave no answer in time and the person is told «copy failed» — but if it lands later it is wiped, right when it lands)
-      void writing.then((late) => { if (late.ok) void wipeHeld(h, true); });
+      void writing.then((late) => { if (late.ok) void wipeHeld(h); });
     }
     if (!r.ok) { if (alive.current && gen === shownGen.current && seq === copySeq.current) setNotice({ tone: 'failed', text: tc('copyFailedSelectManually') }); return; }
-    if (!alive.current || gen !== shownGen.current) { void wipeHeld(h, true); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
+    if (!alive.current || gen !== shownGen.current) { void wipeHeld(h); return; } // (the dialog was closed while the copy was still being made: what it wrote is wiped at once)
     setCopied(true);
   };
   const onboarding = shown ? ts('agentApiKeyOnboardingMessageBase', { agentName, apiKey: shown.apiKey, llmsUrl: LLMS_URL }) + (shown.mcp ? ts('agentApiKeyOnboardingMessageMcpSuffix', { mcpConfig: shown.mcp }) : '') : '';
@@ -392,7 +392,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
                 <Button type="button" variant="secondary" className="shrink-0" onClick={() => { void copy(shown.apiKey); }} data-testid="paired-agent-keys-copy">{copied ? ts('agentApiKeyKeyCopiedLabel') : ts('agentApiKeyCopyKeyCta')}</Button>
               </div>
               <Button type="button" variant="secondary" onClick={() => { void copy(onboarding); }} data-testid="paired-agent-keys-copy-onboarding">{ts('agentApiKeyCopyOnboardingCta')}</Button>
-              <p className="m-0 text-ds-small text-ds-ink-3">{t('chatOnlyAgentKeysClipboard')}</p>
+              {clipDoor !== null ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agent-keys-clipboard-note">{t('chatOnlyAgentKeysClipboard')}</p> : null}
             </div>
           ) : null}
           <DialogFooter><Button type="button" variant="primary" onClick={closeShown} data-testid="paired-agent-keys-done">{ts('agentApiKeyDone')}</Button></DialogFooter>

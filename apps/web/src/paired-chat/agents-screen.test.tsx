@@ -48,6 +48,7 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input); const method = (init?.method ?? 'GET').toUpperCase();
+    if (url.startsWith('/__sprintable-clip/')) return new Response(null, { status: 403 }); // (the app's own door to the clipboard's wipe, story 5236: not a request of the road — this window has none)
     asked.push({ method, url });
     const p = url.split('?')[0]!;
     if (method === 'GET' && p === '/api/team-members') return list();

@@ -6341,7 +6341,7 @@
     "chatOnlyAgentKeysExpires": "Works until {date}",
     "chatOnlyAgentKeysEnd": "Revoke",
     "chatOnlyAgentKeysEndOne": "Revoke key {n} ({prefix}...)",
-    "chatOnlyAgentKeysEndBody": "When you revoke the key {prefix}..., any agent connected with it is no longer authenticated. You approve this once on your phone.",
+    "chatOnlyAgentKeysEndBody": "When you revoke the key {prefix}..., any agent connected with it is no longer authenticated — one that is already connected stops within about a minute. You approve this once on your phone.",
     "chatOnlyAgentKeysEndConfirm": "Ask to revoke",
     "chatOnlyAgentKeysReplaces": "Generating a new key revokes every key in use now.",
     "chatOnlyAgentKeysPhoneNote": "To generate or revoke a key, the main computer's owner approves it once on their phone.",
