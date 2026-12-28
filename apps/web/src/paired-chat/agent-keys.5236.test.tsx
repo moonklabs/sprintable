@@ -303,13 +303,26 @@ describe('the plaintext key', () => {
     await press('paired-agent-keys-copy'); expect(sys.text).toBe(SECRET);
     await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000); expect(sys.text).toBe(SECRET);
     await press('paired-agent-keys-done'); expect(sys.text).toBe(SECRET);
-    expect(doorAsked.every((a) => a.url === `${CLIP_PREFIX}ping`)).toBe(true); // (it asked once whether the door is there, and nothing more)
+    expect(doorAsked.map((a) => a.url)).toEqual([`${CLIP_PREFIX}ping`]); // (it asked once whether the door is there, and nothing more)
     const withDoor = systemClipboard();
     await act(async () => { root.unmount(); }); root = createRoot(container);
     phoneSaysYesAfter(0, made);
     await mount();
     await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
     expect(q('paired-agent-keys-clipboard-note')?.textContent).toContain('60초'); expect(withDoor.door).toBe(true);
+  });
+
+  it('⭐ a copy and a close that come BEFORE the app has answered the door question are not dropped: the wipe waits for the answer and then goes through', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let answer: (() => void) | null = null;
+    doorRespond = (a) => (a.url.endsWith('/ping') ? new Promise<Response>((res) => { answer = () => res(inner(a) as Response); }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    await press('paired-agent-keys-copy'); expect(sys.text).toBe(SECRET);
+    await press('paired-agent-keys-done'); // (the door question is still open: the close cannot wipe yet)
+    expect(sys.text).toBe(SECRET);
+    await act(async () => { answer?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(sys.text).toBe('');
   });
 
   it('an app that gives no answer to a wipe is asked once more, later (and once only)', async () => {

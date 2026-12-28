@@ -174,7 +174,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   const [shown, setShown] = useState<Shown | null>(null);
   const [copied, setCopied] = useState(false);
   const [clipDoor, setClipDoor] = useState<ClipDoor | null>(null); // the app's door to the clipboard's wipe — null while it is not known to be there: nothing is wiped and nothing is promised
-  const clipDoorRef = useRef<ClipDoor | null>(null);
+  const doorKnown = useRef<Promise<ClipDoor | null> | null>(null); // the ONE question «does the app have the door?» — a wipe that comes before the answer waits for it (it is never dropped for a door that is not known yet)
   const [now, setNow] = useState(() => Date.now()); // «now» for the one question «has this key run out?» — moved by a timer to the next expiry, so a key that runs out while the card is open leaves the list
   const alive = useRef(true);
   const op = useRef<AbortController | null>(null);
@@ -187,10 +187,10 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
   /** wipes ONE copy through the app's door: the app clears the clipboard only when it holds exactly this text (what the person copied meanwhile is left alone); no door = nothing is wiped. An app that gives no answer is asked once more later */
   const wipeHeld = useCallback(async (h: Held): Promise<void> => {
     clearTimeout(h.timer); held.current.delete(h);
-    const door = clipDoorRef.current;
+    const door = await (doorKnown.current ?? Promise.resolve(null));
     if (door === null) return;
     try { await within(CLIPBOARD_WITHIN_MS, door.wipeIfSame(h.text)); } catch {
-      if (!h.retried) { h.retried = true; setTimeout(() => { void wipeHeld(h); }, CLIPBOARD_RETRY_MS); } // (an app that does not answer is all that is left to say; at most one retry per copy — the 60 s are a reduction, not a promise)
+      if (!h.retried) { h.retried = true; setTimeout(() => { void wipeHeld(h); }, CLIPBOARD_RETRY_MS); } // (an app that does not answer is all that is left to say; at most one retry per copy, ONE timer of 5 s that also runs after the card is gone — it is what takes the key off the clipboard then; the 60 s are a reduction, not a promise)
     }
   }, []);
   const wipeAll = useCallback(async (): Promise<void> => { await Promise.all([...held.current].map((h) => wipeHeld(h))); }, [wipeHeld]);
@@ -215,7 +215,7 @@ export function PairedAgentKeys({ agentId, agentName }: { agentId: string; agent
     } catch { if (seq === readSeq.current && alive.current) setKeys({ state: 'failed' }); }
   }, [agentId]);
   useEffect(() => { void read(); }, [read]);
-  useEffect(() => { let on = true; void probeClipDoor().then((d) => { if (on) { clipDoorRef.current = d; setClipDoor(d); } }); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; const asked = probeClipDoor(); doorKnown.current = asked; void asked.then((d) => { if (on) setClipDoor(d); }); return () => { on = false; }; }, []);
 
   useEffect(() => {
     if (keys.state !== 'ready') return undefined;
