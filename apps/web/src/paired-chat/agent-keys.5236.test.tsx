@@ -338,7 +338,21 @@ describe('the plaintext key', () => {
     await tick(KEY_CLIPBOARD_CLEAR_MS + 6_000);
     expect(sys.text).toBe(SECRET);
     expect(doorAsked.filter((a) => a.url.endsWith('/wipe')).length).toBe(0);
-    expect(q('paired-agent-keys-clipboard-note')).toBeNull(); // (and no promise was made for a door that did not answer)
+  });
+
+  it('a door that answers «yes» only after the limit does not bring the promise line back while the dialog is still open', async () => {
+    const sys = systemClipboard(); const inner = doorRespond; let answer: (() => void) | null = null;
+    doorRespond = (a) => (a.url.endsWith('/ping') ? new Promise<Response>((res) => { answer = () => res(inner(a) as Response); }) : inner(a));
+    phoneSaysYesAfter(0, made);
+    await mount();
+    await press('paired-agent-keys-make'); await tick(KEY_POLL_MS + 100);
+    expect(q('paired-agent-keys-done')).not.toBeNull(); // (the dialog is open — the line would be on screen if the door counted)
+    await tick(CLIP_PROBE_MS + 500);
+    await act(async () => { answer?.(); await vi.advanceTimersByTimeAsync(50); });
+    expect(q('paired-agent-keys-done')).not.toBeNull();
+    expect(q('paired-agent-keys-clipboard-note')).toBeNull();
+    await press('paired-agent-keys-copy'); await tick(KEY_CLIPBOARD_CLEAR_MS + 1_000);
+    expect(sys.text).toBe(SECRET); // (no door, no wipe, no promise)
   });
 
   it('an app that gives no answer to a wipe is asked once more, later (and once only)', async () => {
