@@ -368,7 +368,7 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
       systemPublisher: isSystemPublisher(agent.runtime_type),
       runtimeLine: formatAgentRuntimeLine(agent, locale, displayTimezone, ta),
     }, { roleT: to, granted: (count) => ta('manageProjectsGranted', { count }), modelUnset: ta('modelUnsetBadge'), systemNeutral: ta('systemPublisherNeutralDescription') });
-    return joinDot(parts.map((p): ReactNode => (p.key === 'device' ? <DataText key="device">{p.text}</DataText> : p.text)));
+    return joinDot(parts.map((p): ReactNode => (p.key === 'device' ? <DataText key="device">{agent.device_name}</DataText> : p.text)));
   };
 
   const addAgentButton = isAdmin ? (
