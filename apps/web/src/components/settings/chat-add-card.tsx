@@ -25,7 +25,6 @@ function outcomeLine(t: (key: string) => string, kind: ChatAddOutcome['kind']): 
     case 'busy': return t('chatAddBusy');
     case 'not_supported': return t('chatAddNotSupported');
     case 'unreachable': return t('chatAddUnreachable');
-    case 'signed_out': return t('chatAddSignedOut');
     case 'failed': return t('chatAddFailed');
     case 'cancelled': return null;
   }

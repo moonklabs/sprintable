@@ -2361,7 +2361,6 @@
     "chatAddBusy": "지금 다른 확인이 진행 중이에요. 잠시 뒤 다시 눌러 주세요.",
     "chatAddNotSupported": "이 컴퓨터는 컴퓨터의 [폰 페어링]에서 새 QR을 찍어야 채팅할 수 있어요.",
     "chatAddUnreachable": "컴퓨터가 지금 연결돼 있지 않아요. 컴퓨터를 켜고 Sprintable 앱을 연 뒤 다시 눌러 주세요.",
-    "chatAddSignedOut": "로그인이 풀렸어요. 다시 로그인한 뒤 눌러 주세요.",
     "chatAddFailed": "채팅을 켜지 못했어요. 다시 눌러 주세요.",
     "tabSupport": "문의·고객지원",
     "pushRegisterOff": "이 폰에서 Sprintable 알림이 꺼져 있어요. 폰 설정에서 알림을 켠 뒤 다시 시도해 주세요.",

@@ -2361,7 +2361,6 @@
     "chatAddBusy": "Another check is in progress. Press again in a moment.",
     "chatAddNotSupported": "For this computer, scan a new QR from [Pair phone] on the computer to chat.",
     "chatAddUnreachable": "The computer is not connected right now. Turn it on, open the Sprintable app, then press again.",
-    "chatAddSignedOut": "You were signed out. Sign in again, then press.",
     "chatAddFailed": "Could not turn on chat. Press again.",
     "tabSupport": "Contact & Support",
     "pushRegisterOff": "Sprintable notifications are turned off on this phone. Turn them on in your phone's settings, then try again.",
