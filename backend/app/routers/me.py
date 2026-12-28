@@ -153,6 +153,12 @@ async def revoke_my_api_key(
     return {"ok": True}
 
 
+async def _with_moved(session: AsyncSession, me: MeResponse) -> MeResponse:
+    """story 5225 (AC4): says on the answer that its organization was moved to another server (`moved_to`) — the one state that also refuses the writes. A paired window draws its line from it."""
+    moved = await moved_org(session, me.org_id)
+    return me if moved is None else me.model_copy(update={"moved_to": moved.moved_to})
+
+
 async def _gateway_me(session: AsyncSession, gw, member_id: uuid.UUID | None) -> MeResponse:
     """story 5216 (piece A): who a gateway session is, for the web routes that read `me` (story / doc create, the lists …). ONLY what the binding says: its organization, its project (null = the whole
     organization — never another project, never a default one), the person's seat id in that organization, and the line's role (org role · project role · the binding's cap, already the lowest). Nothing
@@ -175,9 +181,9 @@ async def _gateway_me(session: AsyncSession, gw, member_id: uuid.UUID | None) ->
         project_name = (await session.execute(
             select(Project.name).where(Project.id == project_id, Project.org_id == org_id, Project.deleted_at.is_(None))
         )).scalar_one_or_none()
-    return MeResponse(
+    return await _with_moved(session, MeResponse(
         id=seat, org_id=org_id, project_id=project_id, project_name=project_name, user_id=account, name=name, type="human", role=gw.role, is_active=True,
-    )
+    ))
 
 
 @router.get("", response_model=MeResponse)
@@ -287,7 +293,7 @@ async def get_me(
                     project_name = (await session.execute(
                         select(Project.name).where(Project.id == proj_id, Project.deleted_at.is_(None))
                     )).scalar_one_or_none()
-                return MeResponse(
+                return await _with_moved(session, MeResponse(
                     id=org_member.id,
                     org_id=org_member.org_id,
                     project_id=proj_id,
@@ -301,7 +307,7 @@ async def get_me(
                     has_password=bool(user.hashed_password) if user else None,
                     linked_providers=_linked_providers(user) if user else [],
                     totp_enabled=bool(user.totp_enabled) if user else None,
-                )
+                ))
 
     if member is None:
         # story 4714 AC6 — the web's proxy sends a person with NO organization at all to the onboarding and must not read it off the message's words:
@@ -339,7 +345,7 @@ async def get_me(
         if org_role and _ROLE_RANK.get(org_role, 0) > _ROLE_RANK.get(data.role, 0):
             data = data.model_copy(update={"role": org_role})
 
-    return data
+    return await _with_moved(session, data)
 
 
 @router.get("/memberships")

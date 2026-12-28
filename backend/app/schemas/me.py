@@ -20,6 +20,9 @@ class MeResponse(BaseModel):
     role: str
     is_active: bool
     project_name: str | None = None
+    # story 5225: the organization of this answer lives on another server now and is read-only here — its address ('' = the address is not known); null = it is not moved. The paired window (second
+    # computer · phone) has no organization list to read it from, so it reads it here.
+    moved_to: str | None = None
     has_password: bool | None = None
     # story #3122(계정 연결) — 설정 화면이 "어떤 provider가 이미 연결돼 있는지" 그리는 데 씀.
     # linked_providers=[]가 has_password=False와 같이 오면(둘 다 로그인 수단 0) 그 자체가
