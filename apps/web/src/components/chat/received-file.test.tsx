@@ -45,9 +45,12 @@ describe('ReceivedFile (story 5232 C)', () => {
   it('receive → ready: «열기» and «폴더에서 보기» each reach the saver, named by the file', async () => {
     fetchWithAuth.mockImplementation(async () => answer(0, 1500));
     const s = saver(); await show(s);
+    expect(container.querySelector('[data-testid="on-main-computer-file"]')).toBeNull(); // [SID:5232 AC2] a saver takes the file: the card is drawn, not the line «본체 컴퓨터에서 볼 수 있어요»
+    expect(container.textContent).not.toContain('본체 컴퓨터에서 볼 수 있어요');
     await press('받기 · 회의록 12월.pdf');
     expect(s.finish).toHaveBeenCalledTimes(1);
     await press('열기 · 회의록 12월.pdf');
+    expect([container.querySelector('[data-testid="on-main-computer-file"]'), container.textContent?.includes('본체 컴퓨터에서 볼 수 있어요')]).toEqual([null, false]); // (and none of it after the file is saved)
     await press('폴더에서 보기 · 회의록 12월.pdf');
     expect([s.open.mock.calls.length, s.reveal.mock.calls.length]).toEqual([1, 1]);
   });

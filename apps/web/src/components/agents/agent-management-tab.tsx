@@ -35,6 +35,7 @@ import { AgentRunProfileBulkDialog } from '@/components/agents/agent-run-profile
 import { CountBadge } from '@/components/ui/count-badge';
 import { useFlatHref } from '@/hooks/use-flat-href';
 import { agentRoleLabel } from '@/lib/org-role-label';
+import { agentSubtitleParts } from '@/lib/agent-subtitle';
 import { memberRowLabels } from '@/lib/member-display';
 import { RowName } from '@/components/shared/row-name';
 import { StatusLabel } from '@/components/ds/status-label';
@@ -356,17 +357,18 @@ export function AgentManagementTab({ onAddAgent, compact = false }: AgentManagem
     return list;
   };
 
+  // story 5237 (AC2): the pieces and their order are ONE pure function (`agentSubtitleParts`) that the paired screens call too; this screen holds every piece, so it gives them all (the computer's name stays the data
+  // font and is hidden where there is one computer — story 4675 F2)
   const subtitleOf = (agent: OrgAgent): ReactNode[] => {
-    const parts: ReactNode[] = [];
-    const roleText = agentRoleLabel(agent.role, to); // story 4912 D8: the ONE role label function (org roles + default job keys; an unknown value shows raw) — the detail's chip uses the same one
-    if (roleText) parts.push(roleText);
-    parts.push(ta('manageProjectsGranted', { count: grantCounts[agent.id] ?? 0 }));
-    if (agent.device_name && !embedded) parts.push(<DataText key="device">{agent.device_name}</DataText>); // story 4675 (F2): the computer — two agents with one name are told apart here (hidden where there is one computer, story 4832)
-    if (agent.run_model_unset === true) parts.push(ta('modelUnsetBadge')); // story 4686 (AC3): no model named → the runtime's default runs
-    if (isSystemPublisher(agent.runtime_type)) parts.push(ta('systemPublisherNeutralDescription'));
-    const runtimeLine = formatAgentRuntimeLine(agent, locale, displayTimezone, ta);
-    if (runtimeLine) parts.push(runtimeLine);
-    return joinDot(parts);
+    const parts = agentSubtitleParts({
+      role: agent.role, // story 4912 D8: the ONE role label function (org roles + default job keys; an unknown value shows raw) — the detail's chip uses the same one
+      grantedCount: grantCounts[agent.id] ?? 0,
+      deviceName: embedded ? null : agent.device_name,
+      modelUnset: agent.run_model_unset, // story 4686 (AC3): no model named → the runtime's default runs
+      systemPublisher: isSystemPublisher(agent.runtime_type),
+      runtimeLine: formatAgentRuntimeLine(agent, locale, displayTimezone, ta),
+    }, { roleT: to, granted: (count) => ta('manageProjectsGranted', { count }), modelUnset: ta('modelUnsetBadge'), systemNeutral: ta('systemPublisherNeutralDescription') });
+    return joinDot(parts.map((p): ReactNode => (p.key === 'device' ? <DataText key="device">{agent.device_name}</DataText> : p.text)));
   };
 
   const addAgentButton = isAdmin ? (

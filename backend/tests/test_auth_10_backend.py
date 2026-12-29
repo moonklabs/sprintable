@@ -7,6 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _organization_not_moved(monkeypatch):
+    """story 5225: `GET/PATCH /me` asks the database «was this organization moved» (`moved_org`) — a mock database has no answer to that question: it is «no», and asks nothing else of the mocked answers."""
+    monkeypatch.setattr("app.routers.me.moved_org", AsyncMock(return_value=None))
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
@@ -166,6 +172,7 @@ async def test_get_me_has_password_true():
         member.email = "user@example.com"  # E-ONBOARDING S2: MeResponse.email
         member.project_name = None
         member.has_password = None
+        member.moved_to = None  # story 5225 (a MagicMock answers any attribute)
         member.project = project
 
         user_mock = MagicMock()
@@ -225,6 +232,7 @@ async def test_get_me_has_password_false():
         member.email = "user@example.com"  # E-ONBOARDING S2: MeResponse.email
         member.project_name = None
         member.has_password = None
+        member.moved_to = None  # story 5225 (a MagicMock answers any attribute)
         member.project = project
 
         user_mock = MagicMock()
@@ -289,6 +297,7 @@ async def test_get_me_totp_enabled_true():
         member.email = "user@example.com"
         member.project_name = None
         member.has_password = None
+        member.moved_to = None  # story 5225 (a MagicMock answers any attribute)
         member.totp_enabled = None
         member.project = project
 
@@ -350,6 +359,7 @@ async def test_get_me_totp_enabled_false():
         member.email = "user@example.com"
         member.project_name = None
         member.has_password = None
+        member.moved_to = None  # story 5225 (a MagicMock answers any attribute)
         member.totp_enabled = None
         member.project = project
 

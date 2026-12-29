@@ -253,13 +253,36 @@ describe('a pairing of the whole organization (no project bound)', () => {
     expect(q('paired-stories-project')?.textContent).toBe('첫 프로젝트');
     await act(async () => { q('paired-stories-project')!.click(); }); await settle();
     const lines = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
-    expect(lines.map((l) => l.textContent)).toEqual(['첫 프로젝트', '둘째 프로젝트']); // (the web switcher's lines — and nothing else: no organization header, gear, «새 프로젝트», other organization, «새 조직»)
+    expect(lines.map((l) => l.textContent)).toEqual(['첫 프로젝트', '둘째 프로젝트', '프로젝트 목록']); // (the web switcher's lines + the one line that opens the project list (story 5237) — nothing else: no organization header, gear, «새 프로젝트», other organization, «새 조직»)
     const menuText = document.body.querySelector('[data-slot="dropdown-menu-content"]')!.textContent ?? '';
     for (const w of [ko.nav.switcherNewProject, ko.nav.switcherNewOrganization]) expect(menuText).not.toContain(w);
     expect(document.body.querySelector(`[aria-label="${ko.nav.switcherOrgSettingsAria}"]`)).toBeNull(); // nothing that does nothing when pressed is left on the screen
     await act(async () => { lines[1]!.click(); }); await settle();
     expect(q('paired-stories-project')?.textContent).toBe('둘째 프로젝트');
     expect(listAsks().at(-1)!.get('project_id')).toBe(P2);
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('⭐ (story 5237) the switcher\'s menu has ONE more line, «프로젝트 목록»: it opens the project list (name, and under it the words the person wrote), the connected one marked; a press on a row shows THAT project\'s stories; «스토리 목록» goes back; the list asks for `GET /api/projects` only', async () => {
+    const WORDS = '이 프로젝트가 하는 일을 한 줄로 적은 글';
+    answers['GET /api/projects'] = () => json({ data: [{ id: P1, name: '첫 프로젝트', slug: 'a', description: WORDS }, { id: P2, name: '둘째 프로젝트', slug: 'b', description: null }] });
+    await show(null, null); // (a pairing of the whole organization: the screen asks for the projects itself — a bound pairing is told ONE)
+    expect(q('paired-projects')).toBeNull();
+    await act(async () => { q('paired-stories-project')!.click(); }); await settle();
+    await act(async () => { q('paired-stories-projects-list')!.click(); }); await settle();
+    expect(q('paired-stories-listing')).not.toBeNull(); expect(q('paired-stories')).toBeNull();
+    const second = (r: HTMLElement) => r.querySelector('[data-slot="ds-list-row-subtitle"]')?.textContent ?? null;
+    const prow = [...document.querySelectorAll('[data-testid="paired-projects-row"]')] as HTMLElement[];
+    expect(prow.map(second)).toEqual([WORDS, null]);
+    expect(document.querySelectorAll('[data-testid="paired-projects-current"]')).toHaveLength(1);
+    await act(async () => { q('paired-stories-listing-back')!.click(); }); await settle();
+    expect(q('paired-stories')).not.toBeNull(); expect(q('paired-stories-project')?.textContent).toBe('첫 프로젝트');
+    await act(async () => { q('paired-stories-project')!.click(); }); await settle();
+    await act(async () => { q('paired-stories-projects-list')!.click(); }); await settle();
+    await act(async () => { ([...document.querySelectorAll('[data-testid="paired-projects-row"]')][1] as HTMLElement).click(); }); await settle();
+    expect(q('paired-stories-listing')).toBeNull(); expect(q('paired-stories-project')?.textContent).toBe('둘째 프로젝트');
+    expect(listAsks().at(-1)!.get('project_id')).toBe(P2);
+    expect(asked.every((x) => x.method === 'GET')).toBe(true);
     expect(notCarried()).toEqual([]);
   });
 

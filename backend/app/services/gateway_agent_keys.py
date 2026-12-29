@@ -54,6 +54,12 @@ async def list_keys(db: AsyncSession, repo: ApiKeyRepository, auth: GatewayAuth,
     return [ApiKeyResponse.model_validate(k) for k in await repo.list_by_member(agent_id)]
 
 
+def needs_approval(request_handle: str, confirm_code: str) -> HTTPException:
+    """round 1's answer: a STRUCTURED detail, so the word stays the envelope's `error.code` (a plain string detail would become code `FORBIDDEN` with the word in `error.message`, as `_word` below does). The shapes of both are pinned
+    by `contracts/secret-op-refusal-shapes-v1.json`, which the connected-window screen's tests read too."""
+    return HTTPException(status_code=403, detail={"code": gso.NEEDS_APPROVAL, "message": gso.NEEDS_APPROVAL, "request_handle": request_handle, "confirm_code": confirm_code})
+
+
 async def _ask(db: AsyncSession, auth: GatewayAuth, **args) -> None:
     """round 1: the request row, committed, then the 403 that carries the handle · the code"""
     try:
@@ -61,7 +67,7 @@ async def _ask(db: AsyncSession, auth: GatewayAuth, **args) -> None:
     except gso.SecretOpError as e:
         raise _word(e) from None
     await db.commit()
-    raise HTTPException(status_code=403, detail={"code": gso.NEEDS_APPROVAL, "message": gso.NEEDS_APPROVAL, "request_handle": asked.request_handle, "confirm_code": asked.confirm_code})
+    raise needs_approval(asked.request_handle, asked.confirm_code)
 
 
 async def _result(db: AsyncSession, request_handle: str, **result) -> None:

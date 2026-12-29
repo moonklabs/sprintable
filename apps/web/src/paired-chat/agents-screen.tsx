@@ -1,9 +1,9 @@
 'use client';
 
 // story 5228 (AC2 · the agents of the main computer, read only) — the AGENTS of the person's pairing in one screen that fits a cell of the menu: a list (a face, a name, whether it is connected) and, one press in, one
-// agent (its name, role, runtime, whether it is connected and whether it is reachable now). It only READS: the two lines it asks are rows of the allow table (contracts/wp-gateway-allow-v1.json: `GET /api/team-members` ·
-// `GET /api/team-members/{id}`), and the server answers a second computer with agents only and in ten cells (no setting, no key, no webhook, no person). There is NO button to change, recruit, retire or give a key
-// to an agent here: those stay on the main computer (story 5236 decides if and how a key is ever made from here) — the one line at the top says so, in place of the buttons.
+// agent (its name, role, runtime, whether it is connected and whether it is reachable now). The agent's SETTINGS are only READ: the two lines it asks are rows of the allow table (contracts/wp-gateway-allow-v1.json: `GET /api/team-members` ·
+// `GET /api/team-members/{id}`), and the server answers a second computer with agents only and in ten cells (no setting, no key, no webhook, no person). There is NO button to change, recruit or retire an agent here: those stay on the main computer
+// — the one line says so. The KEYS of one agent are made and ended in `agent-keys.tsx` (story 5236 P3 · the owner's phone says yes to each).
 // The cell draws only inside itself: no tab bar, no address, no heading of its own; the rows are the web's ds `ListRow`, the face the ds `Avatar`, the empty / failed states the ds ones.
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -16,6 +16,8 @@ import { ErrorState } from '@/components/ds/error-state';
 import { ListRow } from '@/components/ds/list-row';
 import { fetchWithAuth } from '@/lib/db/client';
 import { isSystemPublisher, runtimeLabel } from '@/lib/runtime-capabilities';
+import { agentSubtitleParts } from '@/lib/agent-subtitle';
+import { PairedAgentKeys } from './agent-keys';
 
 /** the ten cells the server tells a second computer about an agent (`GATEWAY_AGENT_FIELDS`), read here as far as the screen draws them */
 export interface AgentRow {
@@ -54,19 +56,17 @@ function Face({ agent, size, decorative }: { agent: AgentRow; size?: number; /**
   return <Avatar name={agent.name} actorType="agent" avatarUrl={agent.avatar_url} runtimeType={agent.runtime_type} presenceStatus={agent.presence_status} size={size} decorative={decorative} />;
 }
 
-/** the connection mark, by the rule of the main computer's rows (story 5237 — `connect-rules-v3-agents.tsx` for the same list of agents · `agent-management-tab.tsx` for the switched-off chip): a switched-off agent is a chip of the main computer's word («비활성» — beside «연결 안 됨» when that holds too); the SYSTEM sender
- * is never told «not connected» (it is not something to connect — the main computer says so in a sentence, drawn in the one agent's screen); an agent that is not connected is the needs-hand chip with the main computer's word; the rest read «연결됨» as plain words —
- * NO green dot of its own, so the avatar's presence dot is the only dot of the row (a green «연결됨» chip beside a hollow «offline» dot read as two answers to one question) */
+/** the connection mark, by the rule of the main computer's agent list (story 5237 — `agent-management-tab.tsx`, the screen a person really sees at /organization/workforce): a switched-off agent is a chip of the main computer's word and nothing else
+ * (the list of a second computer holds the ACTIVE agents only — the server filters — so it is a defence for a one-agent read that comes after an agent was switched off); a system sender is never told «not connected» (it is not something to connect — the one
+ * agent's screen says so in a sentence); an agent that is not connected is the needs-hand chip with the main computer's word; a CONNECTED agent has NO mark of its own, as in the main computer's row — the face's presence dot is the only dot of the row (a «연결됨»
+ * word beside a hollow «offline» dot read as two answers to one question). (`connect-rules-v3-agents.tsx` is a screen no server turns on — it is not this rule.) */
 function StateChip({ agent }: { agent: AgentRow }) {
   const ts = useTranslations('settings');
   const ta = useTranslations('agents');
-  const tr = useTranslations('connectRulesV3');
-  // (the list of a second computer holds the ACTIVE agents only — the server filters — so the switched-off chip is a defence for a one-agent read that comes after an agent was switched off; it sits BESIDE «연결 안 됨», as the main computer's row draws both)
   const off = agent.is_active ? null : <Chip data-testid="paired-agents-off">{ts('agentInactiveBadge')}</Chip>;
   if (isSystemPublisher(agent.runtime_type)) return off;
   if (agent.verified === false) return <>{off}<Chip tone="needs-hand" data-testid="paired-agents-not-connected">{ta('agentNotConnected')}</Chip></>;
-  if (off) return off;
-  return <span className="shrink-0 text-ds-small text-ds-ink-3" data-testid="paired-agents-connected">{tr('agentConnected')}</span>;
+  return off;
 }
 
 /** «online» · «idle» · «offline» in words (the main computer's rows say it in words; the dot of the face is the same fact, drawn) — an agent whose presence is not told reads «offline» there too */
@@ -75,8 +75,21 @@ function usePresenceWord(): (agent: AgentRow) => string {
   return (agent) => (agent.presence_status === 'online' ? tr('presenceOnline') : agent.presence_status === 'idle' ? tr('presenceIdle') : tr('presenceOffline'));
 }
 
+/** the one agent's header line: the runtime. NOT the `agent_role` cell: the main computer's row and chip say the ORGANIZATION role (`agent.role` — «구성원»), which the ten cells of a second computer do not hold; `agent_role` (a job word such as «developer») is
+ * not on the main computer's row at all, so drawing it here would be a piece the main computer never says (and the raw English word the story set out to remove) */
 function kindOf(agent: AgentRow): string | undefined {
-  return [agent.agent_role, agent.runtime_type ? runtimeLabel(agent.runtime_type) : null].filter(Boolean).join(' · ') || undefined;
+  return (agent.runtime_type ? runtimeLabel(agent.runtime_type) : null) ?? undefined;
+}
+
+/** the row's second line — the main computer's `subtitleOf` (one pure function, `lib/agent-subtitle.ts`) given the pieces this screen holds: only whether it is a system sender. Not in the ten cells the server tells a second computer, so NOT drawn:
+ * the organization role (`role` — the cell is not told; `agent_role` is another thing and is not put in its place) · the projects granted · the computer's name · «no model named» · the runtime line (the main computer's list draws them) */
+function useSubtitleOf(): (agent: AgentRow) => string {
+  const to = useTranslations('organization');
+  const ta = useTranslations('agents');
+  return (agent) => agentSubtitleParts(
+    { systemPublisher: isSystemPublisher(agent.runtime_type) },
+    { roleT: to, granted: (count) => ta('manageProjectsGranted', { count }), modelUnset: ta('modelUnsetBadge'), systemNeutral: ta('systemPublisherNeutralDescription') },
+  ).map((p) => p.text).join(' · ');
 }
 
 function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
@@ -115,6 +128,7 @@ function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
           </div>
           <div><StateChip agent={agent} /></div>
           {isSystemPublisher(agent.runtime_type) ? <p className="m-0 text-ds-small text-ds-ink-3" data-testid="paired-agents-system">{ta('systemPublisherNeutralDescription')}</p> : null}
+          {isSystemPublisher(agent.runtime_type) ? null : <PairedAgentKeys agentId={agent.id} agentName={agent.name ?? t('chatOnlyAgentsUnnamed')} />}
           <div data-testid="paired-agents-note"><Banner tone="info">{t('chatOnlyAgentsMainComputer')}</Banner></div>
         </section>
       )}
@@ -124,6 +138,7 @@ function AgentOne({ row, onBack }: { row: AgentRow; onBack: () => void }) {
 
 export function PairedAgents() {
   const t = useTranslations('chats');
+  const subtitleOf = useSubtitleOf();
   const presenceWord = usePresenceWord();
   const [agents, setAgents] = useState<Load<AgentRow[]>>({ state: 'loading' });
   const [open, setOpen] = useState<AgentRow | null>(null);
@@ -157,8 +172,9 @@ export function PairedAgents() {
               <ListRow
                 onPress={() => setOpen(a)}
                 leading={<Face agent={a} decorative />}
-                title={a.name ?? t('chatOnlyAgentsUnnamed')}
-                subtitle={[kindOf(a), presenceWord(a)].filter(Boolean).join(' · ')}
+                // (the face's dot is the row's ONE drawn answer to «reachable now»; a person who hears the row is told it in the same word the one agent's screen shows — not drawn)
+                title={<>{a.name ?? t('chatOnlyAgentsUnnamed')}<span className="sr-only" data-testid="paired-agents-presence-sr"> {presenceWord(a)}</span></>}
+                subtitle={subtitleOf(a) || undefined}
                 trailing={<StateChip agent={a} />}
                 data-testid="paired-agents-row"
               />

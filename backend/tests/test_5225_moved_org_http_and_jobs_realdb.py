@@ -259,6 +259,46 @@ async def test_the_screens_are_told_by_the_same_state_and_an_account_of_a_moved_
 
 
 @pytest.mark.anyio
+async def test_a_paired_window_is_told_by_its_own_me_that_its_organization_was_moved(moved_database):
+    """AC4 (the connected window · a phone · a second computer): they have no organization list to read `moved_to` from — `GET /api/v2/me` says it, by the person's session and by a paired (gateway) one,
+    and says nothing for an organization that stays, nor after it is off."""
+    from types import SimpleNamespace
+
+    from app.dependencies.auth import AuthContext
+    from app.routers.me import _gateway_me, get_me
+
+    from app.core.database import Base
+
+    async with own_database(moved_database) as eng:
+        async with eng.begin() as c:
+            a, b, n = await _seed_org(c, "moved"), await _seed_org(c, "stays"), await _seed_org(c, "noseat")
+            for o in (a, b):  # (the test database is made from the models: `team_members`, a view in a real one, is a table here — the person's seat in the project is put in it by hand)
+                await c.execute(Base.metadata.tables["team_members"].insert().values(id=o["owner_member"], project_id=o["project"], org_id=o["org"], user_id=o["user"], type="human", name="person", role="member"))
+
+        def person(o: dict, project: bool) -> AuthContext:  # (a person of a project is answered from its seat · one of an organization with none, from the organization's membership: two ways out of `get_me`)
+            meta = {"org_id": str(o["org"]), **({"project_id": str(o["project"])} if project else {})}
+            return AuthContext(user_id=str(o["user"]), email=o["email"], org_id=str(o["org"]), claims={"app_metadata": meta})
+
+        async def told(o: dict) -> tuple[str | None, ...]:
+            gw = SimpleNamespace(org_id=o["org"], user_id=o["user"], project_id=None, role="member")
+            async with AsyncSession(eng) as s:
+                mine = [(await get_me(member_id=None, session=s, auth=person(o, project))) for project in (True, False)]
+                return mine[0].moved_to, mine[1].moved_to, (await _gateway_me(s, gw, None)).moved_to
+
+        async def told_without_a_seat() -> str | None:  # (a person with no seat in a project: answered from the organization's membership — the third way out of `get_me`)
+            async with AsyncSession(eng) as s:
+                return (await get_me(member_id=None, session=s, auth=person(n, False))).moved_to
+
+        assert (await told(a), await told(b), await told_without_a_seat()) == ((None, None, None), (None, None, None), None)
+        await M.switch_on(eng, a["org"], NEW)
+        await M.switch_on(eng, n["org"], NEW)
+        assert (await told(a), await told(b), await told_without_a_seat()) == ((NEW, NEW, NEW), (None, None, None), NEW)
+        await M.switch_off(eng, a["org"])
+        await M.switch_off(eng, n["org"])
+        assert (await told(a), await told_without_a_seat()) == ((None, None, None), None)
+
+
+@pytest.mark.anyio
 async def test_nothing_is_sent_out_for_a_moved_organization_and_the_others_go_as_always(moved_database, monkeypatch):
     """AC9: the jobs that act on the world outside (a post, a newsletter, an ad, a webhook, a long job) — both organizations have one due; only the one that lives here is picked up, and the moved
     one's is not even begun (its new server does it; here it would go out and leave no trace)"""

@@ -98,6 +98,7 @@ beforeEach(() => {
     const p = url.split('?')[0]!;
     if (unauthorized.delete(p)) return json({ data: null, error: { code: 'UNAUTHORIZED', message: 'no' }, meta: null }, 401);
     if (p === '/api/me') return meAnswers.shift()?.() ?? json({ data: ME });
+    if (method === 'POST' && extra[p]) return extra[p]!(url, init); // (story 5225: a test answers a SEND of its own)
     if (p === '/api/conversations') return json({ data: [{ ...room, type: roomType }], meta: { total: 1 } });
     if (p === `/api/conversations/${ROOM}`) return json({ ...room, type: roomType }); // (one room comes bare, a list in `data` — as the server answers)
     if (p === `/api/conversations/${ROOM}/messages`) return json({ data: [...LINES, ...extraLines], meta: { has_more: false } });
@@ -170,6 +171,9 @@ describe('a file is received through the app that saves it (story 5232 C)', () =
     await open(`/chats/${ROOM}`);
     const receive = [...document.querySelectorAll('button')].filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('받기 ·'));
     expect(receive.map((b) => b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['받기 · 메모.txt', '받기 · 영상.mp4', '받기 · 계획서.pdf']));
+    // [SID:5232 AC2] «본체 컴퓨터에서 볼 수 있어요» is for the app that cannot save, never for a file a saver can take: no line and no such words anywhere on this second computer's screen
+    expect(document.querySelectorAll('[data-testid="on-main-computer-file"]')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('본체 컴퓨터에서 볼 수 있어요');
     await act(async () => { receive.find((b) => b.getAttribute('aria-label') === '받기 · 메모.txt')!.click(); });
     await settle();
     expect(got).toEqual(['begin 메모.txt 1 1', 'piece 0 x']);
@@ -1772,4 +1776,52 @@ describe('[SID:5228] AC1 the chats\' unread total — one number on the chats ic
     await open('/chats');
     expect(railBadge()).toBe('99+');
   }, 15_000);
+});
+
+describe('story 5225 (AC4): an organization that was moved to another server, in the paired window', () => {
+  const NEW = 'https://team.example.com';
+  const MOVED = (moved_to: string | null) => () => json({ data: { ...ME, moved_to } });
+  const banner = () => document.querySelector('[data-testid="moved-org-banner"]');
+
+  it.each([['the list', '/chats'], ['a room', `/chats/${ROOM}`]])('⭐ %s says «moved» and where to write now — the line the web draws, from the answer of the server', async (_n, at) => {
+    meAnswers = [MOVED(NEW)];
+    await open(at);
+    expect(banner()?.textContent).toBe(`${ko.movedOrg.title} ${ko.movedOrg.body.replace('{address}', NEW)}`);
+    expect(document.querySelector('a[href="' + NEW + '"]')).not.toBeNull();
+    expect(notCarried()).toEqual([]);
+  });
+
+  it('a moved organization whose address is not known says so without one', async () => {
+    meAnswers = [MOVED('')];
+    await open('/chats');
+    expect(banner()?.textContent).toBe(`${ko.movedOrg.title} ${ko.movedOrg.bodyNoAddress}`);
+    expect(document.querySelector('a[href^="http"]')).toBeNull();
+  });
+
+  it('an organization that stays draws no line', async () => {
+    meAnswers = [MOVED(null)];
+    await open('/chats');
+    expect(text()).toContain('걷기 방');
+    expect(banner()).toBeNull();
+  });
+
+  it('an answer without the field (an older server) draws no line', async () => {
+    await open('/chats'); // (the default answer has no `moved_to` at all)
+    expect(text()).toContain('걷기 방');
+    expect(banner()).toBeNull();
+  });
+
+  it('⭐ a message that is refused says why and keeps what was written — the same words as the web', async () => {
+    meAnswers = [MOVED(NEW)];
+    extra[`/api/conversations/${ROOM}/messages`] = (_u, init) => init?.method === 'POST'
+      ? json({ data: null, error: { code: 'ORG_MOVED', message: 'This workspace was moved', moved_to: NEW, org_id: ME.org_id }, meta: null }, 423)
+      : json({ data: [...LINES], meta: { has_more: false } });
+    await open(`/chats/${ROOM}`);
+    const box = document.querySelector('textarea')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, '쓰던 글'); box.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="chat-send"]')!.click(); });
+    await settle();
+    expect(document.querySelector('[data-testid="send-refused-moved"]')?.textContent).toBe(ko.movedOrg.sendRefused.replace('{address}', NEW));
+    expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toBe('쓰던 글');
+  });
 });

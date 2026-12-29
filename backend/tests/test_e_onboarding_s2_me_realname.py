@@ -14,6 +14,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _organization_not_moved(monkeypatch):
+    """story 5225: `GET/PATCH /me` asks the database «was this organization moved» (`moved_org`) — a mock database has no answer to that question: it is «no», and asks nothing else of the mocked answers."""
+    monkeypatch.setattr("app.routers.me.moved_org", AsyncMock(return_value=None))
+
 from app.dependencies.auth import AuthContext
 from app.routers.me import get_me
 from app.schemas.me import MeResponse
