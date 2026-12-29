@@ -23,7 +23,7 @@ Four templates ship out of the box:
 | Slug | Chain Length | Use Case |
 |------|-------------|----------|
 | `solo` | 1 | Single assignee, no review |
-| `two-step` | 2 | Maker → Reviewer (code review, approvals) |
+| `two-step` | 2 | Maker → Reviewer (code review, approvals). When the maker's runtime is `claude-code` or `codex`, the reviewer must be the other one. Two agents that share any other runtime are also refused. A review is recorded with `POST /api/v2/stories/{id}/cross-review` (`PASS` / `ISSUES` / `BLOCKED`) and stored as a `cross_review` verdict plus `neutral_facts.cross_review` on the merge gate. That record does not by itself approve the gate. |
 | `three-step` | 3 | Executor → Reviewer → Final Approver (PO-Dev-QA) |
 | `kanban` | 0 | Status-change notifications, role-agnostic |
 
