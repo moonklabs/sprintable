@@ -27,6 +27,9 @@ class AgentRunProfile(Base):
     # sandbox · no deny lines · no allow list). Owners only may change it (contract 4598 v0.1 §1). False = today's asking mode, the
     # default for every row and a new customer. (The 0441 migration's docstring is the record of the first contract — dontAsk · fences up — and stays as written.)
     unattended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # harness P1 — per-run caps. NULL = no cap. Enforcement is app.services.run_caps (cancel_requested).
+    max_runtime_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

@@ -116,6 +116,9 @@ def _view(member: Member, profile: AgentRunProfile | None) -> dict:
         "updated_at": _iso(profile.updated_at) if profile else None,
         # story #4598 — «묻지 않고 일하기» (no row = off, as the column default)
         "unattended": bool(profile.unattended) if profile else False,
+        # harness P1 — NULL = no per-run cap
+        "max_runtime_seconds": profile.max_runtime_seconds if profile else None,
+        "max_tokens": profile.max_tokens if profile else None,
     }
 
 
@@ -367,6 +370,8 @@ async def read_for_daemon(db: AsyncSession, *, member: Member) -> dict:
         # story #4598 → #4708: on → the daemon starts the next session in the CLI's bypassPermissions mode — tools run right away, and
         # what the agent may and may not do follows the person's own Claude Code settings on that computer (contract v0.1 §2)
         "unattended": bool(profile.unattended) if profile else False,
+        "max_runtime_seconds": profile.max_runtime_seconds if profile else None,
+        "max_tokens": profile.max_tokens if profile else None,
     }
 
 
@@ -455,15 +460,21 @@ async def remove_allowed_host(
 async def _save(
     db: AsyncSession, *, member_id: uuid.UUID, model: str | None, effort: str | None, updated_by: uuid.UUID | None,
     unattended: bool = False,
+    max_runtime_seconds: int | None = None,
+    max_tokens: int | None = None,
 ) -> None:
     now = datetime.now(timezone.utc)
     stmt = pg_insert(AgentRunProfile).values(
-        member_id=member_id, model=model, effort=effort, unattended=unattended, version=1, updated_by=updated_by, updated_at=now,
+        member_id=member_id, model=model, effort=effort, unattended=unattended,
+        max_runtime_seconds=max_runtime_seconds, max_tokens=max_tokens,
+        version=1, updated_by=updated_by, updated_at=now,
     )
     version = (await db.execute(stmt.on_conflict_do_update(
         index_elements=[AgentRunProfile.member_id],
         set_={
-            "model": model, "effort": effort, "unattended": unattended, "version": AgentRunProfile.version + 1,
+            "model": model, "effort": effort, "unattended": unattended,
+            "max_runtime_seconds": max_runtime_seconds, "max_tokens": max_tokens,
+            "version": AgentRunProfile.version + 1,
             "updated_by": updated_by, "updated_at": now,
         },
     ).returning(AgentRunProfile.version))).scalar_one()
@@ -478,6 +489,8 @@ async def on_runtime_changed(db: AsyncSession, *, member_id: uuid.UUID, updated_
     await _save(
         db, member_id=member_id, model=None, effort=None, updated_by=updated_by,
         unattended=bool(current.unattended) if current else False,
+        max_runtime_seconds=current.max_runtime_seconds if current else None,
+        max_tokens=current.max_tokens if current else None,
     )
 
 
@@ -492,6 +505,8 @@ async def change(
     model: Any,
     effort: Any,
     unattended: Any = KEEP,
+    max_runtime_seconds: Any = KEEP,
+    max_tokens: Any = KEEP,
     actor_is_owner: bool = False,
 ) -> list[dict]:
     """One agent or many — all or nothing (§3): every agent is checked (rights, then the saved result) before anything is
@@ -504,6 +519,10 @@ async def change(
         raise _reject(422, "invalid_agent_ids")
     if unattended is not KEEP and not isinstance(unattended, bool):
         raise _reject(422, "invalid_unattended")
+    from app.services.run_caps import cap_value_problem
+    for _cap_name, _cap_value in (("max_runtime_seconds", max_runtime_seconds), ("max_tokens", max_tokens)):
+        if _cap_value is not KEEP and cap_value_problem(_cap_name, _cap_value):
+            raise _reject(422, "invalid_run_cap")
     ids = list(dict.fromkeys(agent_ids))
     for agent_id in ids:  # rights first — 404 · 403 · 409 SYSTEM_PUBLISHER_RESERVED, nothing written
         await assert_agent_owner_mutable(agent_id, db, org_id, user_id)
@@ -519,7 +538,7 @@ async def change(
     if runtime is KEEP and (model is not KEEP or effort is not KEEP) and len({m.runtime_type for m in members}) > 1:
         raise _reject(422, "mixed_runtime")  # model · effort only among the same runtime (the names differ)
 
-    plan: list[tuple[Member, str, str | None, str | None, bool]] = []
+    plan: list[tuple[Member, str, str | None, str | None, bool, int | None, int | None]] = []
     for member in members:
         current = profiles[member.id]
         new_runtime = member.runtime_type if runtime is KEEP else runtime
@@ -529,22 +548,29 @@ async def change(
         new_model = base_model if model is KEEP else model
         new_effort = base_effort if effort is KEEP else effort
         new_unattended = (bool(current.unattended) if current else False) if unattended is KEEP else unattended
+        new_max_runtime = (current.max_runtime_seconds if current else None) if max_runtime_seconds is KEEP else max_runtime_seconds
+        new_max_tokens = (current.max_tokens if current else None) if max_tokens is KEEP else max_tokens
         check(new_runtime, new_model, new_effort)
-        plan.append((member, new_runtime, new_model, new_effort, new_unattended))
+        plan.append((member, new_runtime, new_model, new_effort, new_unattended, new_max_runtime, new_max_tokens))
 
-    for member, new_runtime, new_model, new_effort, new_unattended in plan:
+    for member, new_runtime, new_model, new_effort, new_unattended, new_max_runtime, new_max_tokens in plan:
         current = profiles[member.id]
         unchanged = (
             new_runtime == member.runtime_type
             and new_model == (current.model if current else None)
             and new_effort == (current.effort if current else None)
             and new_unattended == (bool(current.unattended) if current else False)
+            and new_max_runtime == (current.max_runtime_seconds if current else None)
+            and new_max_tokens == (current.max_tokens if current else None)
         )
         if unchanged:
             continue  # the same PUT again moves no version (nothing to restart for)
         if new_runtime != member.runtime_type:
             member.runtime_type = new_runtime
-        await _save(db, member_id=member.id, model=new_model, effort=new_effort, updated_by=updated_by, unattended=new_unattended)
+        await _save(
+            db, member_id=member.id, model=new_model, effort=new_effort, updated_by=updated_by, unattended=new_unattended,
+            max_runtime_seconds=new_max_runtime, max_tokens=new_max_tokens,
+        )
     await db.flush()
 
     views = []

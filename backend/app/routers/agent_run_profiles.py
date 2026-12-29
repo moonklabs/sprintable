@@ -37,6 +37,9 @@ class OneChange(BaseModel):
     effort: str | None
     # story #4598 — «묻지 않고 일하기»: absent = as it is · a change of it is an org owner's only (the service: 403 owner_required)
     unattended: bool | None = None
+    # harness P1 — absent = as it is · null = clear the cap
+    max_runtime_seconds: int | None = None
+    max_tokens: int | None = None
 
 
 class BulkChange(BaseModel):
@@ -45,10 +48,21 @@ class BulkChange(BaseModel):
     model: str | None = _KEEP
     effort: str | None = _KEEP
     unattended: bool | str = _KEEP  # story #4598 — a bool, or "keep" as the other fields
+    max_runtime_seconds: int | None | str = _KEEP
+    max_tokens: int | None | str = _KEEP
 
 
 def _keep(value: Any) -> Any:
     return profiles.KEEP if value == _KEEP else value
+
+
+def _cap_field(value: Any) -> Any:
+    """Bulk cap field: the string "keep", null (clear), or a positive int. Anything else is 422."""
+    if value == _KEEP:
+        return profiles.KEEP
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    raise HTTPException(status_code=422, detail={"code": "invalid_run_cap"})
 
 
 async def _person_session(db: AsyncSession, auth: AuthContext, org_id: uuid.UUID):
@@ -128,6 +142,8 @@ async def put_many_profiles(
         db, org_id=org_id, user_id=uuid.UUID(auth.user_id), updated_by=uuid.UUID(str(person.id)),
         agent_ids=body.agent_ids, runtime=_keep(body.runtime), model=_keep(body.model), effort=_keep(body.effort),
         unattended=_keep(body.unattended),
+        max_runtime_seconds=_cap_field(body.max_runtime_seconds),
+        max_tokens=_cap_field(body.max_tokens),
         actor_is_owner=await is_active_owner(db, person),  # story #4598: the resolver's owner, as «원격 제어» (4585)
     )
     await db.commit()
@@ -181,6 +197,8 @@ async def put_agent_profile(
         agent_ids=[agent_id], runtime=profiles.KEEP if body.runtime is None else body.runtime,
         model=body.model, effort=body.effort,
         unattended=profiles.KEEP if body.unattended is None else body.unattended, actor_is_owner=actor_is_owner,
+        max_runtime_seconds=body.max_runtime_seconds if "max_runtime_seconds" in body.model_fields_set else profiles.KEEP,
+        max_tokens=body.max_tokens if "max_tokens" in body.model_fields_set else profiles.KEEP,
     )
     await db.commit()
     view = views[0]
