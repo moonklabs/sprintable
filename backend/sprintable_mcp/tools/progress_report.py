@@ -105,6 +105,7 @@ async def send_progress_report(args: SendProgressReportInput) -> list[TextConten
                 project_id=args.project_id,
                 content="",  # (on purpose: the server fills the words from the card — see the module note; the headline is the header block)
                 blocks=build_report_blocks(args),
+                message_kind="ack",  # story 5264: a status card is not a question — marked, the receiving host does not send it again when that agent's turn only read
             )
         )
     except Exception as exc:
