@@ -37,21 +37,16 @@ evidence:
 Notes:
 - Use the **full 36-character story UUID**, not the short 8-char id — `_SID_RE` requires
   the full UUID. Resolve it from the story in Sprintable.
-- A non-blocking advisory check (`.github/workflows/sid-link-check.yml`) emits a warning
-  when a PR has neither carrier. It never blocks merge.
+- `.github/workflows/sid-link-check.yml` runs `scripts/check_sid_link.py` and emits a
+  warning when a PR has neither carrier. It never blocks merge.
 
 ## Checking whether a PR's CI is actually green (story #2285)
 
-When confirming PR status programmatically, count anything whose `bucket` isn't `pass`
-as blocking: `gh pr checks <PR> --json name,bucket,link | jq -r '.[] | select(.bucket!="pass" and .bucket!="skipping")'`.
-Filtering on `conclusion == "FAILURE"` alone misses `CANCELLED`/`TIMED_OUT`/`ACTION_REQUIRED` —
-those read as an empty "failures" list even though the check is not passing (PR #2570,
-2026-07-28: a `Backend pytest` run hit its 25-minute ceiling and was cancelled, and a
-`FAILURE`-only filter reported zero failures). GitHub's branch-protection merge gate
-already treats non-`SUCCESS` conclusions as blocking regardless of this tooling gap — the
-risk here is a human/agent being told "clear to merge" by a script when the actual gate
-is still red. `skipping` is excluded — it's a conditionally-skipped job (e.g. "Main
-Alembic preflight" when its precondition doesn't apply), not a blocked one.
+When confirming PR status programmatically, run `scripts/pr-checks-blocking.sh <PR>`
+(the filter is `scripts/pr_checks_blocking.py`). Anything whose `bucket` is not `pass`
+or `skipping` is blocking. A `conclusion == FAILURE` filter misses `CANCELLED` /
+`TIMED_OUT` / `ACTION_REQUIRED` (story #2285, PR #2570). `skipping` is a conditionally
+skipped job, not a blocked one.
 
 ## Live-QA temporary story cards (story #2187)
 
@@ -62,14 +57,11 @@ clean it up itself**. Without a convention, these accumulate on the board foreve
 inflate "how much is left" counts (exactly the class of defect this story reports).
 
 **When creating one:**
-- Prefix the title with `[TEMP-QA]` (or an equally unambiguous marker — existing
-  examples use `[TEST-PROBE·삭제예정]` / `[삭제 대상 — ...]`, `[TEMP-QA]` is preferred
-  going forward for grep-ability).
-- Immediately mark it `is_excluded: true` (`sprintable_update_story` or the equivalent
-  API field) — do this in the same turn you create the card, not as a follow-up. The
-  board/backlog UI (`kanban-board.tsx`, story #2187) filters `is_excluded` cards out of
-  every column unconditionally, so this is what actually keeps the card from inflating
-  visible counts; `command_center`/analytics already excluded it before this story.
+- Prefix the title with `[TEMP-QA]`.
+- Set `is_excluded: true` on create. `POST`/`PATCH /api/v2/stories` rejects a
+  `[TEMP-QA]` title that is not excluded (`422`, code `temp_qa_must_be_excluded`).
+  The board hides `is_excluded` cards (story #2187); the server check is what keeps a
+  forgotten flag from inflating visible counts.
 
 **When cleaning up:**
 - You cannot delete it yourself. Don't leave the request implicit in a chat message that

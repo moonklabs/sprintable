@@ -133,6 +133,8 @@ class StoryCreate(BaseModel):
     description: str | None = None
     acceptance_criteria: str | None = None
     position: int | None = None
+    # harness P1 — [TEMP-QA] titles are rejected unless this is true (app.services.temp_qa).
+    is_excluded: bool = False
     # E-OUTCOME-LOOP: 의도 필드
     success_hypothesis: str | None = None
     metric_definition: dict[str, Any] | None = None
